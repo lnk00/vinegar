@@ -130,6 +130,8 @@ check bounds "$sigill" "is out of range"
 run_case keys "" "" "rows 30 cols 100" '\e[A' 'é' '\x12' '\e[200~a\nb\e[201~' '\e' q
 check keys 0
 expect_screen keys \
+	"~/demo/ [+]" \
+	"file-001.txt" \
 	"size: 30 rows, 100 columns" \
 	"last key: Unknown" \
 	"last key: é" \

@@ -36,6 +36,8 @@ Sizes are rough guesses for evenings and weekends: S is one or two evenings, M i
 | D2 | 1 | Do my file names need a width table (Q1)? | Add a width table to `term` | One column per character |
 | D3 | 6 | After one week: which keys from `MISSED.md` (Q5)? Is rule V7 a problem (Q2)? Do I need cd on quit (Q3)? | Plan version 1.1 | Version 1 is done |
 
+Gate D2, decided 2026-12-14: no width table. See Q1 in the spec.
+
 ## 3. Phases
 
 ### Phase 0. Setup (S)
@@ -88,6 +90,8 @@ Sizes are rough guesses for evenings and weekends: S is one or two evenings, M i
 The sanitising rule is done: `term.write_sanitised`, `term.sanitise` and `term.is_clean` (a locked name is a name that is not clean). `tests/sanitise_test.odin` has a table of hostile names (escape sequences, OSC, C0, DEL, C1, invalid UTF-8), every string of one or two bytes, and 100,000 random strings.
 
 The input loop is done: `term.decode` (pure: bytes to one key) and `term.read_event` (`poll`, the 25 ms `Esc` timeout, bracketed paste, `SIGWINCH`). `tests/input_test.odin` has a table of keys and sequences, a typed stream, and every input of one to three bytes. `tests/terminal.sh` also sends an arrow, a two-byte character, `Ctrl-r`, a paste, a lone `Esc` and a resize through the real loop. Until the viewer exists, the screen shows the size and the last key.
+
+The frame is done: `term.Frame`, `term.render` (pure: a frame to bytes) and `term.draw` (one `write()`). It has the layout of spec 8.1, the styles of spec 8.2, the cursor shapes, the scroll and the cut at the screen width. Only the visible rows are drawn. `tests/frame_test.odin` plays the output in a small screen emulator that fails on any sequence that render must not send, and checks that every cell is written or cleared. Until the listing exists, the screen shows sample lines.
 
 ### Phase 2. Editor (M)
 
