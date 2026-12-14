@@ -4,7 +4,7 @@ A terminal file manager where a directory is a text buffer, written in Odin. Ins
 
 Rename a file by editing its line. Delete it with `dd`. Move it with `dd` in one directory and `p` in another. Copy it with `yy` and `p`. Create a file or a directory with `o`. `:w` lists every operation, and nothing changes on disk until you confirm. Deletes go to the trash.
 
-> **Status: phase 1 (terminal and viewer) in progress.** `vinegar [dir]` shows a directory, read-only: `j` and `k` move, `g` and `G` go to the first and last line, `q` quits. Opening entries comes next. See [`docs/roadmap.md`](docs/roadmap.md) for the plan.
+> **Status: phase 1 (terminal and viewer) done, pending its manual exit test.** `vinegar [dir]` browses directories, read-only: `j k gg G`, `Enter` or `L` opens a directory or a file in `$VISUAL` or `$EDITOR`, `-` or `H` goes to the parent, `g.` shows hidden names, `q` or `:q` quits. Editing comes in phase 2. See [`docs/roadmap.md`](docs/roadmap.md) for the plan.
 >
 > This is a personal tool. It has a small, fixed set of vim keys ([spec section 6](docs/spec.md#6-keys)). It is not a vim emulator.
 

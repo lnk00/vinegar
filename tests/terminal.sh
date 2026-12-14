@@ -34,7 +34,7 @@ run_case() {
 	# the shell waits until the settings change, then writes the file "ready".
 	local inner='
 		stty -g > "$D/before"
-		VINEGAR_CRASH="$C" "$B" ${A:+"$A"} </dev/tty >/dev/tty 2>&1 &
+		VINEGAR_CRASH="$C" VISUAL= EDITOR="$E" "$B" ${A:+"$A"} </dev/tty >/dev/tty 2>&1 &
 		pid=$!
 		i=0
 		while [ "$(stty -g)" = "$(cat "$D/before")" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 250 ]; do
@@ -55,7 +55,7 @@ run_case() {
 			printf '%b' "$input"
 			sleep 0.1
 		done
-	} | D=$dir C=$crash B=$bin S=$sig R=$resize A=$vinegar_dir timeout 10 script -q -e -c "sh -c '$inner'" "$dir/log" >/dev/null || true
+	} | D=$dir C=$crash B=$bin S=$sig R=$resize A=$vinegar_dir E=$work/fake-editor timeout 10 script -q -e -c "sh -c '$inner'" "$dir/log" >/dev/null || true
 }
 
 fail() {
@@ -96,6 +96,19 @@ check() {
 	if ((failures == before)); then echo "ok   $name"; fi
 }
 
+# expect_file NAME FILE CONTENT
+# The file FILE that the case wrote holds CONTENT.
+expect_file() {
+	local name=$1 file=$2 want=$3
+	local got=""
+	[[ -f $work/$name/$file ]] && got=$(<"$work/$name/$file")
+	if [[ $got == "$want" ]]; then
+		echo "ok   $name: $file"
+	else
+		fail "$name" "$file is '$got', want '$want'"
+	fi
+}
+
 # expect_not_on_screen NAME TEXT...
 # No TEXT ever reached the terminal.
 expect_not_on_screen() {
@@ -128,7 +141,7 @@ expect_screen() {
 sigill=$((128 + $(kill -l ILL)))
 if [[ $(uname -m) == aarch64 ]]; then sigill=$((128 + $(kill -l TRAP))); fi
 
-run_case quit "" "" "" q
+run_case quit "" "" "" ':q\r'
 check quit 0
 
 for sig in INT TERM HUP QUIT; do
@@ -142,6 +155,19 @@ check assert "$sigill" "forced by VINEGAR_CRASH=assert"
 run_case bounds bounds "" ""
 check bounds "$sigill" "is out of range"
 
+# The editor of the edit case: it writes the path it got, and the terminal settings while it runs.
+# Then it sends SIGINT to vinegar (the first parent that is not sh), as a Ctrl-C in an editor that
+# keeps ISIG on would. vinegar must ignore it while the editor runs.
+cat >"$work/fake-editor" <<'EOF'
+#!/bin/sh
+printf '%s' "$1" >"$D/edited"
+stty -g >"$D/editor-stty"
+p=$PPID
+while [ "$(cat /proc/$p/comm)" = sh ]; do p=$(cut -d' ' -f4 /proc/$p/stat); done
+kill -INT "$p"
+EOF
+chmod +x "$work/fake-editor"
+
 # A directory with hostile names (roadmap phase 1, exit test): each shows with ?, and none
 # reaches the terminal as it is.
 tree=$work/tree
@@ -151,9 +177,9 @@ ln -s subdir "$tree/link"
 vinegar_dir=$tree
 
 # Keys through the real loop: an arrow, a two-byte character, Ctrl-r, a paste with a newline, a
-# lone Esc (it needs the timeout, so q comes 0.1 s later), then q. The newline of the paste is
+# lone Esc (it needs the timeout, so :q comes 0.1 s later), then :q. The newline of the paste is
 # drawn as ?.
-run_case keys "" "" "rows 30 cols 100" '\e[A' 'é' '\x12' '\e[200~a\nb\e[201~' '\e' q
+run_case keys "" "" "rows 30 cols 100" '\e[A' 'é' '\x12' '\e[200~a\nb\e[201~' '\e' ':q\r'
 check keys 0
 expect_screen keys \
 	"tree/" \
@@ -171,6 +197,19 @@ expect_screen keys \
 	"last key: paste of 3 bytes: a?b" \
 	"last key: Esc"
 expect_not_on_screen keys $'\e]0;pwned' $'\e[2J' $'bad\xffname'
+
+# Enter on the first line (link/, a symlink to a directory: the title keeps the link), - back,
+# then Enter on a file: the editor gets the path as $1, and runs with
+# the terminal in its normal state. Then vinegar takes the terminal back. The fake editor writes
+# what it got. The empty inputs wait 0.4 s for it, because input typed before vinegar is back in
+# raw mode is dropped.
+run_case edit "" "" "" '\r' '-' G '\r' '' '' '' ':q\r'
+check edit 0
+expect_screen edit "tree/link/"
+expect_file edit edited "$tree/notes.txt"
+expect_file edit editor-stty "$(<"$work/edit/before")"
+enters=$(tr -d '\0' <"$work/edit/log" | grep -o $'\e\[?1049h' | wc -l)
+((enters == 2)) || fail edit "vinegar entered the alternate screen $enters times, want 2"
 vinegar_dir=""
 
 if ((failures > 0)); then

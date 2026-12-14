@@ -95,6 +95,10 @@ The frame is done: `term.Frame`, `term.render` (pure: a frame to bytes) and `ter
 
 The listing is done: `read_dir` (`getdents` and `d_type`), the entry table with ids, symlink targets, locked entries, and rules B1, B2 and B5. `src/app/listing_test.odin` builds a real tree in a temporary directory: every kind of entry, hidden names and hostile names. vinegar now shows a directory, read-only: the first argument or the current directory. A listing of `/nix/store` (25,638 lines) takes 25 to 41 ms. `tests/terminal.sh` runs vinegar on a directory with hostile names and checks that each shows with `?` and that none reaches the terminal as it is.
 
+The keys and the editor are done. `handle_key` runs the read-only key set (`j k gg G`, `Enter` and `L`, `-` and `H`, `g.`, `q`, `:`, `Ctrl-l`, `:q`, `:q!`) and returns an action (`Quit`, `Edit`) for the main loop. Buffers stay in the session (rule B4). `term.hand_over` gives the terminal to the editor and takes it back. `src/app/app_test.odin` drives the keys on a real tree. `tests/terminal.sh` opens a symlink to a directory, goes back with `-`, opens a file in a fake editor, and checks the path it got, the terminal mode while it runs, a `SIGINT` sent to vinegar meanwhile, and the return to the alternate screen.
+
+**Exit test, 2026-12-14.** Automated: the restore after `SIGTERM` and a failed assertion, a directory with hostile names, the editor round trip. Manual, in alacritty: browse my home and `/nix/store` without lag, open a file in vis and come back to the same place.
+
 ### Phase 2. Editor (M)
 
 **Goal.** The full key set of spec 6 works on the lines of a buffer. Nothing is written to disk.
