@@ -22,6 +22,8 @@
             pkgs.odin
             pkgs.ols
             pkgs.just
+            # script(1), for tests/restore.sh
+            pkgs.util-linux
           ];
           # ols resolves core:/vendor: from ODIN_ROOT; point it at the same compiler.
           ODIN_ROOT = "${pkgs.odin}/share";

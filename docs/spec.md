@@ -438,7 +438,7 @@ The cursor is a block in normal mode and a bar in insert mode (`CSI 2 q`, `CSI 6
 ### 8.3 Terminal handling
 
 - Raw mode with `tcgetattr` and `tcsetattr` from `core:sys/posix`. The alternate screen with `CSI ?1049h`.
-- vinegar restores the terminal on a normal exit, on `SIGINT`, `SIGTERM` and `SIGHUP`, and in Odin's assertion failure handler.
+- vinegar restores the terminal on a normal exit, on `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT`, on the crash signals (`SIGSEGV`, `SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`), and in Odin's assertion failure handler. After the restore, the signal ends vinegar with its default action, so the exit status does not change. `tests/restore.sh` tests these cases.
 - `SIGWINCH` sets a flag. `poll()` returns with `EINTR`, the loop reads the size with `ioctl(TIOCGWINSZ)` and redraws.
 - Input is UTF-8. A lone `Esc` is the Esc key if no other byte follows within 25 ms. Otherwise it starts an escape sequence.
 - Bracketed paste is on. Pasted text goes into the line in insert mode, and is ignored in the other modes. A paste in normal mode never runs as commands.
@@ -470,6 +470,11 @@ All text that comes from the file system (names, symlink targets, error messages
 | Packaging | A Nix derivation, added through Home Manager in `/etc/nixos/home/vinegar.nix` |
 
 Gate D1, answered 2026-12-09 with Odin `dev-2026-11`: `core:sys/linux` has `renameat2` with `Rename_Flags` `.NOREPLACE` (`sys.odin`, line 3234), `poll`, `rt_sigaction`, `ioctl`, `TIOCGWINSZ` and `SIGWINCH`. It has no termios procedures. `core:sys/posix` has `tcgetattr` and `tcsetattr`. No raw system calls are needed.
+
+Found in phase 1, same Odin version:
+
+- On Linux, `CS8` is `0x30`, which is all the bits of `CSIZE`. Odin's `.CS8` flag is the single bit `0x20`, which is the value of `CS7`. Raw mode sets `posix.CSIZE` instead of `.CS8`.
+- A failed bounds check calls `context.assertion_failure_proc`, like `assert`. The crash signal handlers are a second line of defence.
 
 ## 11. Risks
 

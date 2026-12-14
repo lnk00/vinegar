@@ -4,7 +4,7 @@ A terminal file manager where a directory is a text buffer, written in Odin. Ins
 
 Rename a file by editing its line. Delete it with `dd`. Move it with `dd` in one directory and `p` in another. Copy it with `yy` and `p`. Create a file or a directory with `o`. `:w` lists every operation, and nothing changes on disk until you confirm. Deletes go to the trash.
 
-> **Status: phase 0 done, phase 1 (terminal and viewer) next.** The binary builds but does nothing yet. See [`docs/roadmap.md`](docs/roadmap.md) for the plan.
+> **Status: phase 1 (terminal and viewer) in progress.** The binary enters raw mode and the alternate screen, and quits on `q`. It does not show directories yet. See [`docs/roadmap.md`](docs/roadmap.md) for the plan.
 >
 > This is a personal tool. It has a small, fixed set of vim keys ([spec section 6](docs/spec.md#6-keys)). It is not a vim emulator.
 
@@ -27,7 +27,7 @@ just                 # list the recipes
 just build           # bin/vinegar
 just run [dir]       # build and run
 just check           # type-check every package
-just test            # odin test tests
+just test            # odin test tests, then tests/restore.sh
 ```
 
 Packages import each other through the `vinegar` collection, for example `import "vinegar:plan"`. The justfile passes `-collection:vinegar=src`, and `ols.json` declares the same collection for the editor.
