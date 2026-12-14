@@ -93,6 +93,8 @@ The input loop is done: `term.decode` (pure: bytes to one key) and `term.read_ev
 
 The frame is done: `term.Frame`, `term.render` (pure: a frame to bytes) and `term.draw` (one `write()`). It has the layout of spec 8.1, the styles of spec 8.2, the cursor shapes, the scroll and the cut at the screen width. Only the visible rows are drawn. `tests/frame_test.odin` plays the output in a small screen emulator that fails on any sequence that render must not send, and checks that every cell is written or cleared. Until the listing exists, the screen shows sample lines.
 
+The listing is done: `read_dir` (`getdents` and `d_type`), the entry table with ids, symlink targets, locked entries, and rules B1, B2 and B5. `src/app/listing_test.odin` builds a real tree in a temporary directory: every kind of entry, hidden names and hostile names. vinegar now shows a directory, read-only: the first argument or the current directory. A listing of `/nix/store` (25,638 lines) takes 25 to 41 ms. `tests/terminal.sh` runs vinegar on a directory with hostile names and checks that each shows with `?` and that none reaches the terminal as it is.
+
 ### Phase 2. Editor (M)
 
 **Goal.** The full key set of spec 6 works on the lines of a buffer. Nothing is written to disk.

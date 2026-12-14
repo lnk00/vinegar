@@ -15,6 +15,9 @@ trap 'rm -rf "$work"' EXIT
 
 failures=0
 
+# vinegar shows this directory, or the current directory when it is empty.
+vinegar_dir=""
+
 # run_case NAME CRASH SIGNAL RESIZE [INPUT...]
 # Runs vinegar with VINEGAR_CRASH=CRASH. When vinegar is in raw mode (or has ended), sends
 # SIGNAL if it is not empty, gives the terminal the size RESIZE (stty arguments) if it is not
@@ -31,7 +34,7 @@ run_case() {
 	# the shell waits until the settings change, then writes the file "ready".
 	local inner='
 		stty -g > "$D/before"
-		VINEGAR_CRASH="$C" "$B" </dev/tty >/dev/tty 2>&1 &
+		VINEGAR_CRASH="$C" "$B" ${A:+"$A"} </dev/tty >/dev/tty 2>&1 &
 		pid=$!
 		i=0
 		while [ "$(stty -g)" = "$(cat "$D/before")" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 250 ]; do
@@ -52,7 +55,7 @@ run_case() {
 			printf '%b' "$input"
 			sleep 0.1
 		done
-	} | D=$dir C=$crash B=$bin S=$sig R=$resize timeout 10 script -q -e -c "sh -c '$inner'" "$dir/log" >/dev/null || true
+	} | D=$dir C=$crash B=$bin S=$sig R=$resize A=$vinegar_dir timeout 10 script -q -e -c "sh -c '$inner'" "$dir/log" >/dev/null || true
 }
 
 fail() {
@@ -93,6 +96,20 @@ check() {
 	if ((failures == before)); then echo "ok   $name"; fi
 }
 
+# expect_not_on_screen NAME TEXT...
+# No TEXT ever reached the terminal.
+expect_not_on_screen() {
+	local name=$1
+	shift
+	local before=$failures
+	local log text
+	log=$(tr -d '\0' <"$work/$name/log")
+	for text in "$@"; do
+		[[ $log != *"$text"* ]] || fail "$name" "$(printf %q "$text") reached the terminal"
+	done
+	if ((failures == before)); then echo "ok   $name: nothing raw"; fi
+}
+
 # expect_screen NAME TEXT...
 # Each TEXT was on the screen at some time.
 expect_screen() {
@@ -125,19 +142,36 @@ check assert "$sigill" "forced by VINEGAR_CRASH=assert"
 run_case bounds bounds "" ""
 check bounds "$sigill" "is out of range"
 
-# An arrow, a two-byte character, Ctrl-r, a paste with a newline, a lone Esc (it needs the
-# timeout, so q comes 0.1 s later), then q. The newline of the paste is drawn as ?.
+# A directory with hostile names (roadmap phase 1, exit test): each shows with ?, and none
+# reaches the terminal as it is.
+tree=$work/tree
+mkdir -p "$tree/subdir"
+touch "$tree"/$'\e]0;pwned\a' "$tree"/$'\e[2J' "$tree"/$'bad\xffname' "$tree/notes.txt"
+ln -s subdir "$tree/link"
+vinegar_dir=$tree
+
+# Keys through the real loop: an arrow, a two-byte character, Ctrl-r, a paste with a newline, a
+# lone Esc (it needs the timeout, so q comes 0.1 s later), then q. The newline of the paste is
+# drawn as ?.
 run_case keys "" "" "rows 30 cols 100" '\e[A' 'é' '\x12' '\e[200~a\nb\e[201~' '\e' q
 check keys 0
 expect_screen keys \
-	"~/demo/ [+]" \
-	"file-001.txt" \
+	"tree/" \
+	"subdir/" \
+	"link/" \
+	" → subdir" \
+	"notes.txt" \
+	"?]0;pwned?" \
+	"?[2J" \
+	"bad?name" \
 	"size: 30 rows, 100 columns" \
 	"last key: Unknown" \
 	"last key: é" \
 	"last key: Ctrl-r" \
 	"last key: paste of 3 bytes: a?b" \
 	"last key: Esc"
+expect_not_on_screen keys $'\e]0;pwned' $'\e[2J' $'bad\xffname'
+vinegar_dir=""
 
 if ((failures > 0)); then
 	echo "$failures failure(s)"

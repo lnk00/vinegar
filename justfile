@@ -31,5 +31,6 @@ check:
 test:
     @mkdir -p bin
     odin test tests -out:bin/tests {{flags}}
+    odin test src/app -out:bin/app-tests {{flags}}
     odin build src/app -out:bin/vinegar-hooks {{flags}} {{hooks}}
     tests/terminal.sh bin/vinegar-hooks
