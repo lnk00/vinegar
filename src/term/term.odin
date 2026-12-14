@@ -5,3 +5,4 @@ The only package that writes to the terminal. Every string goes through the sani
 (spec section 8.4) before it is written.
 */
 package term
+
