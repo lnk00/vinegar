@@ -6,11 +6,8 @@ import "core:os"
 import "vinegar:term"
 
 // With -define:VINEGAR_TEST_HOOKS=true, vinegar reads VINEGAR_CRASH and crashes on purpose after
-// it enters raw mode. tests/restore.sh uses this. Normal builds have no hooks.
+// it enters raw mode. tests/terminal.sh uses this. Normal builds have no hooks.
 TEST_HOOKS :: #config(VINEGAR_TEST_HOOKS, false)
-
-// Until the viewer exists (roadmap phase 1).
-PLACEHOLDER :: "vinegar: terminal layer only (roadmap phase 1). Press q to quit."
 
 main :: proc() {
 	context.assertion_failure_proc = term.assertion_failure
@@ -25,19 +22,47 @@ main :: proc() {
 		crash_on_request()
 	}
 
-	term.write(PLACEHOLDER)
-	buf: [64]u8
+	// Until the viewer exists (roadmap phase 1), the screen shows the last key, to check the
+	// key decoding by hand.
+	rows, cols := term.size()
+	last_buf: [256]u8
+	last := "none"
 	for {
-		n, ok := term.read(buf[:])
+		free_all(context.temp_allocator)
+		term.draw_lines(
+			{
+				"vinegar: terminal layer only (roadmap phase 1). Press q to quit.",
+				fmt.tprintf("size: %d rows, %d columns", rows, cols),
+				fmt.tprintf("last key: %s", last),
+			},
+		)
+
+		event, ok := term.read_event()
 		if !ok {
 			return
 		}
-		for b in buf[:n] {
-			if b == 'q' {
+		switch e in event {
+		case term.Resize:
+			rows, cols = e.rows, e.cols
+		case term.Key:
+			if e.kind == .Rune && e.r == 'q' {
 				return
 			}
+			last = describe(last_buf[:], e)
 		}
 	}
+}
+
+describe :: proc(buf: []u8, key: term.Key) -> string {
+	#partial switch key.kind {
+	case .Rune:
+		return fmt.bprintf(buf, "%c", key.r)
+	case .Ctrl:
+		return fmt.bprintf(buf, "Ctrl-%c", key.r)
+	case .Paste:
+		return fmt.bprintf(buf, "paste of %d bytes: %s", len(key.text), key.text)
+	}
+	return fmt.bprintf(buf, "%v", key.kind)
 }
 
 // VINEGAR_CRASH=assert fails an assertion. VINEGAR_CRASH=bounds fails a bounds check.

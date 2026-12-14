@@ -27,7 +27,7 @@ just                 # list the recipes
 just build           # bin/vinegar
 just run [dir]       # build and run
 just check           # type-check every package
-just test            # odin test tests, then tests/restore.sh
+just test            # odin test tests, then tests/terminal.sh
 ```
 
 Packages import each other through the `vinegar` collection, for example `import "vinegar:plan"`. The justfile passes `-collection:vinegar=src`, and `ols.json` declares the same collection for the editor.

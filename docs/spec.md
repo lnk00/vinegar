@@ -438,9 +438,9 @@ The cursor is a block in normal mode and a bar in insert mode (`CSI 2 q`, `CSI 6
 ### 8.3 Terminal handling
 
 - Raw mode with `tcgetattr` and `tcsetattr` from `core:sys/posix`. The alternate screen with `CSI ?1049h`.
-- vinegar restores the terminal on a normal exit, on `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT`, on the crash signals (`SIGSEGV`, `SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`), and in Odin's assertion failure handler. After the restore, the signal ends vinegar with its default action, so the exit status does not change. `tests/restore.sh` tests these cases.
+- vinegar restores the terminal on a normal exit, on `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT`, on the crash signals (`SIGSEGV`, `SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`), and in Odin's assertion failure handler. After the restore, the signal ends vinegar with its default action, so the exit status does not change. `tests/terminal.sh` tests these cases.
 - `SIGWINCH` sets a flag. `poll()` returns with `EINTR`, the loop reads the size with `ioctl(TIOCGWINSZ)` and redraws.
-- Input is UTF-8. A lone `Esc` is the Esc key if no other byte follows within 25 ms. Otherwise it starts an escape sequence.
+- Input is UTF-8. A lone `Esc` is the Esc key if no other byte follows within 25 ms. Otherwise it starts an escape sequence. Details: `Esc Esc` is the Esc key, and the second `Esc` starts the next key. `Esc` and a key in the same read is an Alt key, which vinegar ignores. A paste waits for its end marker, with no timeout. `Backspace` is byte 0x7f, which alacritty sends. Byte 0x08 is `Ctrl-h`.
 - Bracketed paste is on. Pasted text goes into the line in insert mode, and is ignored in the other modes. A paste in normal mode never runs as commands.
 - Each frame is built in memory and written with one `write()`. Only visible rows are drawn.
 - Each character takes one column (open question Q1).

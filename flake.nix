@@ -22,7 +22,7 @@
             pkgs.odin
             pkgs.ols
             pkgs.just
-            # script(1), for tests/restore.sh
+            # script(1), for tests/terminal.sh
             pkgs.util-linux
           ];
           # ols resolves core:/vendor: from ODIN_ROOT; point it at the same compiler.
