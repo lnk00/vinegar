@@ -60,9 +60,12 @@ ending_signals := [?]linux.Signal {
 	.SIGSEGV,
 }
 
-// The settings before enter. leave restores them.
+// The settings before the first enter. leave restores them. A later enter, after hand_over, does
+// not read them again, so a program that leaves the terminal in another state changes nothing.
 @(private)
 saved: posix.termios
+@(private)
+have_saved: bool
 
 // True between enter and leave. The signal handlers read it, so access it only with atomics.
 @(private)
@@ -79,8 +82,11 @@ enter :: proc() -> Error {
 	if !posix.isatty(STDIN) || !posix.isatty(STDOUT) {
 		return .Not_A_Terminal
 	}
-	if posix.tcgetattr(STDIN, &saved) != .OK {
-		return .Get_Attributes_Failed
+	if !have_saved {
+		if posix.tcgetattr(STDIN, &saved) != .OK {
+			return .Get_Attributes_Failed
+		}
+		have_saved = true
 	}
 	if !install_handlers() {
 		return .Signal_Setup_Failed
@@ -136,6 +142,52 @@ message on the normal screen and traps.
 assertion_failure :: proc(prefix, message: string, loc: runtime.Source_Code_Location) -> ! {
 	leave()
 	runtime.default_assertion_failure_proc(prefix, message, loc)
+}
+
+/*
+hand_over gives the terminal to another program and takes it back (spec 7.7). It restores the
+terminal, runs `path` with `argv` (which ends with nil), waits for it, and enters raw mode and
+the alternate screen again.
+
+While the program runs, vinegar ignores SIGINT and SIGQUIT, as system(3) does: a Ctrl-C for the
+program must not end vinegar. The program gets the default actions back before exec.
+
+It returns the exit status of the program, 128 and the signal number when a signal ended it,
+or -1 when fork failed. 127 is the usual status of a command that the shell did not find.
+*/
+hand_over :: proc(path: cstring, argv: []cstring) -> int {
+	assert(len(argv) > 0 && argv[len(argv) - 1] == nil, "argv must end with nil")
+	leave()
+	defer enter()
+
+	ignore, default_action: linux.Sig_Action
+	ignore.special = .SIG_IGN
+	default_action.special = .SIG_DFL
+	linux.rt_sigaction(.SIGINT, &ignore, nil)
+	linux.rt_sigaction(.SIGQUIT, &ignore, nil)
+
+	pid := posix.fork()
+	if pid == 0 {
+		linux.rt_sigaction(.SIGINT, &default_action, nil)
+		linux.rt_sigaction(.SIGQUIT, &default_action, nil)
+		posix.execv(path, raw_data(argv))
+		posix._exit(127)
+	}
+	if pid < 0 {
+		return -1
+	}
+	status: u32
+	for {
+		_, err := linux.wait4(linux.Pid(pid), &status, {}, nil)
+		if err != .EINTR {
+			break
+		}
+	}
+	// enter installs the handlers of SIGINT and SIGQUIT again.
+	if status & 0x7f == 0 {
+		return int(status >> 8) & 0xff
+	}
+	return 128 + int(status & 0x7f)
 }
 
 @(private)

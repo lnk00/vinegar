@@ -115,6 +115,8 @@ Rules:
 - B3. `g.` is refused while the buffer is changed. The message is "write or undo first".
 - B4. A buffer stays in the session when I leave it, so edits survive navigation. An unchanged buffer is read again from disk each time I enter it. A changed buffer is not.
 - B5. `.` and `..` are never listed.
+- B6. When a buffer is read again, the cursor stays on the same entry if it is still there, else on the same line number. `-` puts the cursor on the directory I came from. `-` in `/` does nothing.
+- B7. vinegar starts in the directory of its first argument, else in the current directory. It takes the current directory from `$PWD` when `$PWD` names it, so the path keeps the symlinks I went through. Else it uses `getcwd`.
 
 ### 4.3 Locked entries
 
@@ -284,10 +286,11 @@ The confirm screen (section 5.5) and the report screen (section 7.6) are not mod
 | `p` `P` | Paste after, before |
 | `V` | Visual line mode |
 | `u` `Ctrl-r` | Undo, redo |
-| `Enter` | Open the entry: a directory opens its buffer, a file opens in the editor (section 7.7) |
-| `-` | Open the buffer of the parent directory |
+| `Enter` `L` | Open the entry: a directory opens its buffer, a file opens in the editor (section 7.7) |
+| `-` `H` | Open the buffer of the parent directory. `H` and `L` are there for my nnn habit: left goes up, right goes in. |
 | `g.` | Show or hide hidden entries (rule B3) |
 | `:` | Command line |
+| `q` | Quit, as `:q`: refused when a buffer is changed. For my nnn habit. |
 | `Ctrl-l` | Redraw the screen |
 
 ### 6.3 Motions for operators
@@ -328,6 +331,8 @@ Other control keys and the arrow keys are ignored. Text pasted with bracketed pa
 | `:q!` | Quit and drop all changes |
 | `:wq` | `:w`, then quit after a successful apply |
 | `:e!` | Drop the changes of the current buffer and read it again |
+
+On the command line, `Backspace` on an empty line leaves command mode, as in vim. An unknown command shows "not a command: <text>".
 
 ### 6.7 Register and undo
 
@@ -401,7 +406,9 @@ vinegar does not write the `directorysizes` cache. The spec says SHOULD, not MUS
 
 ### 7.7 Opening a file
 
-`Enter` on a file line with an id opens the entry's path (the path at listing time) in `$VISUAL`, else `$EDITOR`, else `vi`. vinegar runs `/bin/sh -c '<editor> "$1"' vinegar <path>`, so the path is an argument and never part of the command text. Before the editor starts, vinegar leaves the alternate screen and restores the terminal mode. After the editor exits, it enters them again and redraws.
+`Enter` on a file line with an id opens the entry's path (the path at listing time) in `$VISUAL`, else `$EDITOR`, else `vi`. An empty variable counts as not set. vinegar runs `/bin/sh -c '<editor> "$1"' vinegar <path>`, so the path is an argument and never part of the command text. Before the editor starts, vinegar leaves the alternate screen and restores the terminal mode. After the editor exits, it enters them again and redraws.
+
+While the editor runs, vinegar ignores `SIGINT` and `SIGQUIT`, as `system(3)` does, so a `Ctrl-c` meant for the editor does not end vinegar. The editor gets the default actions back before `exec`. vinegar reads the terminal settings only once, at start: an editor that leaves the terminal in another state does not change what vinegar restores at exit. After the editor, an unchanged buffer is read again, because the editor can change the directory. A status other than 0 shows "<editor> exited with status <n>".
 
 On a line with id 0, `Enter` shows "write first".
 

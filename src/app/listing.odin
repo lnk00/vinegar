@@ -100,11 +100,16 @@ dirent_type :: proc(mode: linux.Mode) -> linux.Dirent_Type {
 /*
 list reads the directory of b again and makes its lines. Hidden names are left out unless
 b.show_hidden is set (rule B2). The order is rule B1. Each line gets the id of its path in the
-session (spec 4.1). The cursor stays on the same line number, inside the new lines.
+session (spec 4.1). The cursor stays on the same entry if it is still there, else on the same
+line number, inside the new lines.
 
 On an error, the buffer has no lines.
 */
 list :: proc(s: ^Session, b: ^editor.Buffer) -> linux.Errno {
+	keep: editor.Entry_Id
+	if b.cursor[0] < len(b.lines) {
+		keep = b.lines[b.cursor[0]].id
+	}
 	virtual.arena_free_all(&b.arena)
 	b.lines, b.listed = nil, nil
 	alloc := virtual.arena_allocator(&b.arena)
@@ -130,6 +135,14 @@ list :: proc(s: ^Session, b: ^editor.Buffer) -> linux.Errno {
 	b.lines = lines
 	b.listed = slice.clone(lines[:], alloc)
 	b.cursor[0] = clamp(b.cursor[0], 0, max(len(lines) - 1, 0))
+	if keep != 0 {
+		for line, i in lines {
+			if line.id == keep {
+				b.cursor[0] = i
+				break
+			}
+		}
+	}
 	b.cursor[1] = 0
 	return err
 }

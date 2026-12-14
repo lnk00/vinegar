@@ -10,7 +10,6 @@ import "vinegar:editor"
 import "vinegar:term"
 
 // A tree with every kind of entry, hidden names and hostile names.
-@(private = "file")
 make_tree :: proc(t: ^testing.T) -> (dir: string, ok: bool) {
 	err: os.Error
 	dir, err = os.make_directory_temp("", "vinegar-test-*", context.allocator)
@@ -31,17 +30,14 @@ make_tree :: proc(t: ^testing.T) -> (dir: string, ok: bool) {
 	return dir, true
 }
 
-@(private = "file")
 touch :: proc(t: ^testing.T, path: string, loc := #caller_location) {
 	must(t, os.write_entire_file(path, ""), loc)
 }
 
-@(private = "file")
 must :: proc(t: ^testing.T, err: os.Error, loc := #caller_location) {
 	testing.expectf(t, err == nil, "setup: %v", err, loc = loc)
 }
 
-@(private = "file")
 texts :: proc(b: ^editor.Buffer) -> []string {
 	out := make([]string, len(b.lines), context.temp_allocator)
 	for line, i in b.lines {
@@ -50,7 +46,6 @@ texts :: proc(b: ^editor.Buffer) -> []string {
 	return out
 }
 
-@(private = "file")
 expect_texts :: proc(t: ^testing.T, got, want: []string, loc := #caller_location) {
 	testing.expectf(t, len(got) == len(want), "%d lines, want %d:\n%q", len(got), len(want), got, loc = loc)
 	for i in 0 ..< min(len(got), len(want)) {
@@ -58,7 +53,6 @@ expect_texts :: proc(t: ^testing.T, got, want: []string, loc := #caller_location
 	}
 }
 
-@(private = "file")
 find :: proc(s: ^Session, b: ^editor.Buffer, text: string) -> ^editor.Entry {
 	for line in b.lines {
 		if line.text == text {

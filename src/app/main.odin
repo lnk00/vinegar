@@ -6,12 +6,11 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
-import "vinegar:editor"
 import "vinegar:term"
 
 // With -define:VINEGAR_TEST_HOOKS=true, vinegar reads VINEGAR_CRASH and crashes on purpose after
-// it enters raw mode, and the status row shows the last key and the size. tests/terminal.sh uses
-// this. Normal builds have no hooks.
+// it enters raw mode, and the right of the status row shows the last key and the size.
+// tests/terminal.sh uses this. Normal builds have no hooks.
 TEST_HOOKS :: #config(VINEGAR_TEST_HOOKS, false)
 
 main :: proc() {
@@ -22,6 +21,7 @@ main :: proc() {
 		fmt.eprintfln("vinegar: %s", err)
 		os.exit(1)
 	}
+	defer delete(dir)
 
 	if err := term.enter(); err != .None {
 		fmt.eprintfln("vinegar: %s", term.error_message[err])
@@ -42,15 +42,7 @@ is absolute and cleaned. Symlinks in it are not resolved (spec 4.1).
 */
 start_dir :: proc() -> (dir: string, err: string) {
 	arg := os.args[1] if len(os.args) > 1 else "."
-	path := arg
-	if !strings.has_prefix(arg, "/") {
-		cwd, cwd_err := os.get_working_directory(context.temp_allocator)
-		if cwd_err != nil {
-			return "", "cannot read the current directory"
-		}
-		path = join_path(cwd, arg, context.temp_allocator)
-	}
-	dir, _ = filepath.clean(path)
+	dir = absolute(arg, working_dir(context.temp_allocator))
 	st: linux.Stat
 	if stat_err := linux.stat(strings.clone_to_cstring(dir, context.temp_allocator), &st); stat_err != .NONE {
 		delete(dir)
@@ -64,41 +56,44 @@ start_dir :: proc() -> (dir: string, err: string) {
 }
 
 /*
-run shows the directory until q. Until the keys of phase 1 exist: j k move, g and G go to the
-first and last line.
+working_dir returns $PWD when it names the current directory, as the shell keeps it: with the
+symlinks I went through. Else it returns the path from getcwd, which has them resolved.
 */
-run :: proc(dir: string) {
-	s: Session
-	s.home = strings.clone(os.get_env("HOME", context.temp_allocator))
-	defer session_destroy(&s)
-	b := editor.Buffer {
-		dir = dir,
+working_dir :: proc(allocator := context.allocator) -> string {
+	dot, pwd_st: linux.Stat
+	pwd := os.get_env("PWD", allocator)
+	if strings.has_prefix(pwd, "/") &&
+	   linux.stat(".", &dot) == .NONE &&
+	   linux.stat(strings.clone_to_cstring(pwd, context.temp_allocator), &pwd_st) == .NONE &&
+	   dot.dev == pwd_st.dev &&
+	   dot.ino == pwd_st.ino {
+		return pwd
 	}
-	defer editor.buffer_destroy(&b)
+	cwd, _ := os.get_working_directory(allocator)
+	return cwd
+}
 
-	message_buf: [512]u8
-	message := ""
-	if err := list(&s, &b); err != .NONE {
-		message = fmt.bprintf(message_buf[:], "cannot read %s: %s", b.dir, errno_message(err))
-	}
+// absolute returns path made absolute from cwd, and cleaned. It allocates the result.
+absolute :: proc(path, cwd: string, allocator := context.allocator) -> string {
+	full := path if strings.has_prefix(path, "/") else join_path(cwd, path, context.temp_allocator)
+	clean, _ := filepath.clean(full, allocator)
+	return clean
+}
+
+run :: proc(dir: string) {
+	a: App
+	a.session.home = strings.clone(os.get_env("HOME", context.temp_allocator))
+	defer app_destroy(&a)
+	open_dir(&a, dir)
 
 	height, width := term.size()
 	last_buf: [256]u8
 	last := "none"
 	for {
 		free_all(context.temp_allocator)
-		rows, top := view(&s, &b, height - 2, context.temp_allocator)
-		b.top = top
-		frame := term.Frame {
-			title       = title(&s, &b, context.temp_allocator),
-			rows        = rows,
-			status      = fmt.tprintf("NORMAL  %s", message),
-			cursor_line = b.cursor[0] - top,
-			cursor_byte = b.cursor[1],
-		}
+		frame := app_frame(&a, height - 2)
 		when TEST_HOOKS {
-			frame.status = fmt.tprintf("NORMAL  last key: %s", last)
-			frame.status_right = fmt.tprintf("size: %d rows, %d columns", height, width)
+			frame.status_right = fmt.tprintf("last key: %s  size: %d rows, %d columns", last, height, width)
 		}
 		term.draw(&frame)
 
@@ -111,21 +106,42 @@ run :: proc(dir: string) {
 			height, width = e.rows, e.cols
 		case term.Key:
 			last = describe(last_buf[:], e)
-			if e.kind != .Rune {
-				continue
-			}
-			switch e.r {
-			case 'q':
+			switch action in handle_key(&a, e) {
+			case Quit:
 				return
-			case 'j':
-				b.cursor = {min(b.cursor[0] + 1, max(len(b.lines) - 1, 0)), 0}
-			case 'k':
-				b.cursor = {max(b.cursor[0] - 1, 0), 0}
-			case 'g':
-				b.cursor = {0, 0}
-			case 'G':
-				b.cursor = {max(len(b.lines) - 1, 0), 0}
+			case Edit:
+				edit(&a, action.path)
 			}
+		}
+	}
+}
+
+/*
+edit opens path in $VISUAL, else $EDITOR, else vi (spec 7.7). The path is the argument $1 of
+the shell, never a part of the command text (rule S6). After the editor, an unchanged buffer is
+read again, because the editor can change the directory.
+*/
+edit :: proc(a: ^App, path: string) {
+	cmd := os.get_env("VISUAL", context.temp_allocator)
+	if cmd == "" {
+		cmd = os.get_env("EDITOR", context.temp_allocator)
+	}
+	if cmd == "" {
+		cmd = "vi"
+	}
+	script := strings.clone_to_cstring(strings.concatenate({cmd, ` "$1"`}, context.temp_allocator), context.temp_allocator)
+	argv := []cstring{"sh", "-c", script, "vinegar", strings.clone_to_cstring(path, context.temp_allocator), nil}
+	status := term.hand_over("/bin/sh", argv)
+	switch status {
+	case 0:
+	case -1:
+		say(a, "cannot start %s", cmd)
+	case:
+		say(a, "%s exited with status %d", cmd, status)
+	}
+	if b := a.current; !buffer_changed(b) {
+		if err := list(&a.session, b); err != .NONE {
+			say(a, "cannot read %s: %s", b.dir, errno_message(err))
 		}
 	}
 }
