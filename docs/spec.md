@@ -53,6 +53,7 @@ The name is a reference to oil: oil and vinegar.
 ```
 
 - `editor` and `plan` do no I/O. Unit tests drive them without a terminal or a disk.
+- The model types of section 4 (`Entry_Id`, `Kind`, `Entry`, `Line`, `Buffer`) are in `editor`. `app` and `plan` import them. `app` is package `main`, so no other package can import it. Its tests are in `src/app` and run with `odin test src/app`.
 - `plan` gets a probe procedure that says whether a path exists and what kind it is. Tests pass a fake disk.
 - `term` is the only package that writes to the terminal.
 - `apply` is the only package that changes the disk.
@@ -73,6 +74,7 @@ Entry :: struct {
 	id:            Entry_Id,
 	path:          string, // absolute and cleaned. Symlinks are not resolved.
 	kind:          Kind,
+	target:        string, // Symlink only: the target as readlink gives it. Shown, never edited.
 	target_is_dir: bool,   // Symlink only: the target is a directory
 	locked:        bool,   // the name cannot be shown as text (section 4.3)
 }
@@ -98,6 +100,8 @@ Buffer :: struct {
 	listed:      []Line,     // the lines as read from disk
 	show_hidden: bool,
 	cursor:      [2]int,     // line, byte column
+	top:         int,        // the first visible line
+	arena:       virtual.Arena, // the lines and their text. Freed when the directory is read again.
 	undo, redo:  [dynamic][]Line,
 }
 ```
@@ -106,7 +110,7 @@ A buffer is *changed* when its lines differ from `listed`.
 
 Rules:
 
-- B1. Order on read: directories first, then by name ignoring case, then by bytes.
+- B1. Order on read: directories first (a symlink to a directory counts as one, as its line ends with `/`), then by name ignoring ASCII case, then by bytes.
 - B2. Names that start with `.` are hidden, unless `show_hidden` is set. A hidden entry is not in the buffer, so it cannot be deleted by accident.
 - B3. `g.` is refused while the buffer is changed. The message is "write or undo first".
 - B4. A buffer stays in the session when I leave it, so edits survive navigation. An unchanged buffer is read again from disk each time I enter it. A changed buffer is not.
@@ -337,8 +341,8 @@ Other control keys and the arrow keys are ignored. Text pasted with bracketed pa
 
 ### 7.1 Listing
 
-- vinegar reads a directory with `core:os` `read_directory_by_path`, then gets the kind of each entry with `lstat`, so it does not follow symlinks.
-- For a symlink, it reads the target with `readlink` and `stat`s it to set `target_is_dir`. A broken link counts as a file.
+- vinegar reads a directory with `getdents` from `core:sys/linux`, and takes the kind of each entry from its `d_type`, so it does not follow symlinks. An entry without a `d_type` gets one `fstatat` with `AT_SYMLINK_NOFOLLOW`. `core:os` `read_directory` makes about four system calls for each entry: on `/nix/store` (25,000 entries) it takes 116 to 354 ms, against 8 ms for `getdents`. A full listing of `/nix/store`, with the entry table and the order, takes 25 to 41 ms.
+- For a symlink, it reads the target with `readlinkat` and `fstatat`s it, following the link, to set `target_is_dir`. A broken link counts as a file.
 - The symlink target shows as dim text after the name, for example `config → ../dotfiles/config`. The target is not part of the line text and cannot be edited.
 
 ### 7.2 Safety primitives
@@ -465,7 +469,7 @@ All text that comes from the file system (names, symlink targets, error messages
 |---|---|
 | Language | Odin |
 | Odin version | The nixpkgs package, `dev-2026-11a` at lock time. `flake.lock` uses the same nixpkgs revision as `/etc/nixos`, so the compiler is already in the store. vinegar needs no TLS, so it does not need atui's `dev-2026-12` pin. |
-| Odin packages | `core:sys/linux` (`renameat2`, `poll`, `rt_sigaction`, `ioctl`, `open`, `mkdir`), `core:sys/posix` (`tcgetattr`, `tcsetattr`), `core:os` (`read_directory_by_path`), `core:strings`, `core:unicode/utf8`, `core:time`, `core:testing` |
+| Odin packages | `core:sys/linux` (`renameat2`, `poll`, `rt_sigaction`, `ioctl`, `open`, `mkdir`, `getdents`, `fstatat`, `readlinkat`), `core:sys/posix` (`tcgetattr`, `tcsetattr`), `core:mem/virtual` (an arena for each buffer), `core:strings`, `core:unicode/utf8`, `core:time`, `core:testing` |
 | C libraries | None, except libc, which Odin links by default (`core:sys/posix` uses it for termios) |
 | Platform | Linux (NixOS), terminal alacritty |
 | Packaging | A Nix derivation, added through Home Manager in `/etc/nixos/home/vinegar.nix` |
