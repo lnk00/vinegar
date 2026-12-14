@@ -85,6 +85,8 @@ Sizes are rough guesses for evenings and weekends: S is one or two evenings, M i
 
 **Progress, 2026-12-13.** Raw mode, the alternate screen and the restore are done. `just test` runs `tests/restore.sh`. In a pseudo-terminal, it checks that `q`, `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, a failed assertion and a failed bounds check each leave the terminal settings as they were before, and leave the alternate screen.
 
+The sanitising rule is done: `term.write_sanitised`, `term.sanitise` and `term.is_clean` (a locked name is a name that is not clean). `tests/sanitise_test.odin` has a table of hostile names (escape sequences, OSC, C0, DEL, C1, invalid UTF-8), every string of one or two bytes, and 100,000 random strings.
+
 ### Phase 2. Editor (M)
 
 **Goal.** The full key set of spec 6 works on the lines of a buffer. Nothing is written to disk.
