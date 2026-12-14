@@ -83,9 +83,11 @@ Sizes are rough guesses for evenings and weekends: S is one or two evenings, M i
 
 **Exit test.** I browse my home and `/nix/store` (tens of thousands of entries) without visible lag. I open a file in vis and come back to the same place. After `kill -TERM` and after a forced assertion failure, the terminal is in its normal state. A directory with hostile names shows `?` and does not change the terminal.
 
-**Progress, 2026-12-13.** Raw mode, the alternate screen and the restore are done. `just test` runs `tests/restore.sh`. In a pseudo-terminal, it checks that `q`, `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, a failed assertion and a failed bounds check each leave the terminal settings as they were before, and leave the alternate screen.
+**Progress, 2026-12-13.** Raw mode, the alternate screen and the restore are done. `just test` runs `tests/terminal.sh`. In a pseudo-terminal, it checks that `q`, `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, a failed assertion and a failed bounds check each leave the terminal settings as they were before, and leave the alternate screen.
 
 The sanitising rule is done: `term.write_sanitised`, `term.sanitise` and `term.is_clean` (a locked name is a name that is not clean). `tests/sanitise_test.odin` has a table of hostile names (escape sequences, OSC, C0, DEL, C1, invalid UTF-8), every string of one or two bytes, and 100,000 random strings.
+
+The input loop is done: `term.decode` (pure: bytes to one key) and `term.read_event` (`poll`, the 25 ms `Esc` timeout, bracketed paste, `SIGWINCH`). `tests/input_test.odin` has a table of keys and sequences, a typed stream, and every input of one to three bytes. `tests/terminal.sh` also sends an arrow, a two-byte character, `Ctrl-r`, a paste, a lone `Esc` and a resize through the real loop. Until the viewer exists, the screen shows the size and the last key.
 
 ### Phase 2. Editor (M)
 

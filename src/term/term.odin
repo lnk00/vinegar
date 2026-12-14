@@ -8,6 +8,7 @@ package term
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 
@@ -32,9 +33,10 @@ error_message := [Error]string {
 	.Signal_Setup_Failed   = "cannot install the signal handlers",
 }
 
-// Sent by enter: the alternate screen (cleared by the terminal), cursor at the top left.
+// Sent by enter: the alternate screen (cleared by the terminal), bracketed paste, cursor at the
+// top left.
 @(private)
-ENTER_SEQUENCE :: "\x1b[?1049h\x1b[H"
+ENTER_SEQUENCE :: "\x1b[?1049h\x1b[?2004h\x1b[H"
 
 // Sent by leave. It also turns off the modes that later steps turn on (colours, bracketed paste,
 // cursor shape, hidden cursor), so that one place restores everything.
@@ -98,7 +100,7 @@ enter :: proc() -> Error {
 	raw.c_cc[.VTIME] = 0
 
 	// Set before the changes, so a signal during the changes restores the terminal. The screen
-	// changes before the mode: when raw mode is visible (tests/restore.sh waits for it), the
+	// changes before the mode: when raw mode is visible (tests/terminal.sh waits for it), the
 	// alternate screen is already on.
 	intrinsics.atomic_store(&active, true)
 	write_all(ENTER_SEQUENCE)
@@ -138,40 +140,51 @@ assertion_failure :: proc(prefix, message: string, loc: runtime.Source_Code_Loca
 }
 
 /*
-write sends bytes to the terminal without changes. Use it only for text that vinegar makes,
-never for text from the file system (spec 8.4). The frame of phase 1 replaces it.
+draw_lines draws lines from the top of the screen, in one write. Each line goes through the
+sanitising rule and is cut at the screen width, one column per character (spec 8.3). The rows
+below the lines are cleared. A temporary frame: the viewer of phase 1 replaces it.
 */
-write :: proc(s: string) -> bool {
-	return write_all(s)
-}
+draw_lines :: proc(lines: []string) {
+	rows, cols := size()
+	frame := strings.builder_make()
+	defer strings.builder_destroy(&frame)
+	clean := strings.builder_make()
+	defer strings.builder_destroy(&clean)
 
-/*
-read waits until input is available and reads it into buf. It returns false at the end of the
-input or on an error. Key decoding in phase 1 replaces it.
-*/
-read :: proc(buf: []u8) -> (n: int, ok: bool) {
-	for {
-		fds := [1]linux.Poll_Fd{{fd = STDIN, events = {.IN}}}
-		_, poll_err := linux.poll(fds[:], -1)
-		if poll_err == .EINTR {
-			continue
+	strings.write_string(&frame, "\x1b[H")
+	for line, row in lines {
+		if row >= rows {
+			break
 		}
-		if poll_err != .NONE {
-			return 0, false
+		if row > 0 {
+			strings.write_string(&frame, "\r\n")
 		}
-		count, read_err := linux.read(STDIN, buf)
-		if read_err == .EINTR || read_err == .EAGAIN {
-			continue
+		strings.builder_reset(&clean)
+		write_sanitised(&clean, line)
+		col := 0
+		for r in strings.to_string(clean) {
+			if col >= cols {
+				break
+			}
+			strings.write_rune(&frame, r)
+			col += 1
 		}
-		if read_err != .NONE || count == 0 {
-			return 0, false
-		}
-		return count, true
+		strings.write_string(&frame, "\x1b[K")
 	}
+	strings.write_string(&frame, "\x1b[J")
+	write_all(strings.to_string(frame))
 }
 
 @(private)
 install_handlers :: proc() -> bool {
+	// SIGWINCH only sets a flag. No RESTART: poll and read return EINTR, and read_event
+	// returns the new size.
+	resize_action: linux.Sig_Action
+	resize_action.handler = on_resize
+	if linux.rt_sigaction(.SIGWINCH, &resize_action, nil) != .NONE {
+		return false
+	}
+
 	for sig in ending_signals {
 		action: linux.Sig_Action
 		action.handler = on_ending_signal

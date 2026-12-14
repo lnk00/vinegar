@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# Exit test of roadmap phase 1, terminal part: after q, a signal or a crash, the terminal is in
-# its normal state (spec 8.3). Each case runs vinegar in a new pseudo-terminal with script(1),
-# so the test needs no real terminal.
+# Terminal tests of roadmap phase 1 (spec 8.3). Each case runs vinegar in a new pseudo-terminal
+# with script(1), so the tests need no real terminal.
 #
-# Usage: tests/restore.sh BINARY
+# - After q, a signal or a crash, the terminal is in its normal state.
+# - Keys typed and pasted, and a window size change, go through the real input loop.
+#
+# Usage: tests/terminal.sh BINARY
 # BINARY must be built with -define:VINEGAR_TEST_HOOKS=true (just test does this).
 set -euo pipefail
 
-bin=$(realpath "${1:?usage: tests/restore.sh BINARY}")
+bin=$(realpath "${1:?usage: tests/terminal.sh BINARY}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 failures=0
 
-# run_case NAME CRASH SIGNAL INPUT
+# run_case NAME CRASH SIGNAL RESIZE [INPUT...]
 # Runs vinegar with VINEGAR_CRASH=CRASH. When vinegar is in raw mode (or has ended), sends
-# SIGNAL if it is not empty, and types INPUT.
+# SIGNAL if it is not empty, gives the terminal the size RESIZE (stty arguments) if it is not
+# empty, and types each INPUT, 0.1 s apart. INPUT takes the escapes of printf %b.
 run_case() {
-	local name=$1 crash=$2 sig=$3 input=$4
+	local name=$1 crash=$2 sig=$3 resize=$4
+	shift 4
 	local dir=$work/$name
 	mkdir -p "$dir"
 
@@ -35,6 +39,7 @@ run_case() {
 			i=$((i + 1))
 		done
 		touch "$D/ready"
+		if [ -n "$R" ]; then stty $R; fi
 		if [ -n "$S" ]; then kill -"$S" "$pid"; fi
 		wait "$pid"
 		echo $? > "$D/status"
@@ -42,8 +47,12 @@ run_case() {
 	'
 	{
 		for _ in $(seq 250); do [[ -f $dir/ready ]] && break; sleep 0.02; done
-		printf '%s' "$input"
-	} | D=$dir C=$crash B=$bin S=$sig timeout 10 script -q -e -c "sh -c '$inner'" "$dir/log" >/dev/null || true
+		local input
+		for input in "$@"; do
+			printf '%b' "$input"
+			sleep 0.1
+		done
+	} | D=$dir C=$crash B=$bin S=$sig R=$resize timeout 10 script -q -e -c "sh -c '$inner'" "$dir/log" >/dev/null || true
 }
 
 fail() {
@@ -69,20 +78,40 @@ check() {
 
 	local log
 	log=$(tr -d '\0' <"$dir/log")
-	[[ $log == *$'\e[?1049h'* ]] || fail "$name" "vinegar never entered the alternate screen"
-	local tail=${log##*$'\e[?1049'}
-	[[ $tail == l* ]] || fail "$name" "vinegar did not leave the alternate screen"
+	# 1049: the alternate screen. 2004: bracketed paste. Both are on while vinegar runs, and
+	# the last sequence of each turns it off.
+	local mode tail
+	for mode in 1049 2004; do
+		[[ $log == *$'\e[?'$mode'h'* ]] || fail "$name" "mode $mode was never turned on"
+		tail=${log##*$'\e[?'$mode}
+		[[ $tail == l* ]] || fail "$name" "mode $mode is still on at the end"
+	done
+	tail=${log##*$'\e[?1049'}
 	if [[ -n $message && $tail != *"$message"* ]]; then
 		fail "$name" "'$message' is not on the normal screen"
 	fi
 	if ((failures == before)); then echo "ok   $name"; fi
 }
 
+# expect_screen NAME TEXT...
+# Each TEXT was on the screen at some time.
+expect_screen() {
+	local name=$1
+	shift
+	local before=$failures
+	local log text
+	log=$(tr -d '\0' <"$work/$name/log")
+	for text in "$@"; do
+		[[ $log == *"$text"* ]] || fail "$name" "'$text' was never on the screen"
+	done
+	if ((failures == before)); then echo "ok   $name: screen"; fi
+}
+
 # The exit status of a process ended by a signal is 128 + the signal number.
 sigill=$((128 + $(kill -l ILL)))
 if [[ $(uname -m) == aarch64 ]]; then sigill=$((128 + $(kill -l TRAP))); fi
 
-run_case quit "" "" q
+run_case quit "" "" "" q
 check quit 0
 
 for sig in INT TERM HUP QUIT; do
@@ -95,6 +124,18 @@ check assert "$sigill" "forced by VINEGAR_CRASH=assert"
 
 run_case bounds bounds "" ""
 check bounds "$sigill" "is out of range"
+
+# An arrow, a two-byte character, Ctrl-r, a paste with a newline, a lone Esc (it needs the
+# timeout, so q comes 0.1 s later), then q. The newline of the paste is drawn as ?.
+run_case keys "" "" "rows 30 cols 100" '\e[A' 'é' '\x12' '\e[200~a\nb\e[201~' '\e' q
+check keys 0
+expect_screen keys \
+	"size: 30 rows, 100 columns" \
+	"last key: Unknown" \
+	"last key: é" \
+	"last key: Ctrl-r" \
+	"last key: paste of 3 bytes: a?b" \
+	"last key: Esc"
 
 if ((failures > 0)); then
 	echo "$failures failure(s)"
