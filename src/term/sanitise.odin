@@ -24,15 +24,8 @@ valid UTF-8 becomes `?`, and each control character becomes `?`. The result neve
 terminal state. Every text from the file system goes through it before it reaches the terminal.
 */
 write_sanitised :: proc(b: ^strings.Builder, s: string) {
-	for i := 0; i < len(s); {
-		r, size := utf8.decode_rune_in_string(s[i:])
-		if is_bad(r, size) {
-			strings.write_byte(b, '?')
-		} else {
-			strings.write_string(b, s[i:][:size])
-		}
-		i += size
-	}
+	// A string never takes more columns than bytes.
+	write_cut(b, s, len(s))
 }
 
 /*

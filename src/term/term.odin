@@ -8,7 +8,6 @@ package term
 
 import "base:intrinsics"
 import "base:runtime"
-import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 
@@ -137,42 +136,6 @@ message on the normal screen and traps.
 assertion_failure :: proc(prefix, message: string, loc: runtime.Source_Code_Location) -> ! {
 	leave()
 	runtime.default_assertion_failure_proc(prefix, message, loc)
-}
-
-/*
-draw_lines draws lines from the top of the screen, in one write. Each line goes through the
-sanitising rule and is cut at the screen width, one column per character (spec 8.3). The rows
-below the lines are cleared. A temporary frame: the viewer of phase 1 replaces it.
-*/
-draw_lines :: proc(lines: []string) {
-	rows, cols := size()
-	frame := strings.builder_make()
-	defer strings.builder_destroy(&frame)
-	clean := strings.builder_make()
-	defer strings.builder_destroy(&clean)
-
-	strings.write_string(&frame, "\x1b[H")
-	for line, row in lines {
-		if row >= rows {
-			break
-		}
-		if row > 0 {
-			strings.write_string(&frame, "\r\n")
-		}
-		strings.builder_reset(&clean)
-		write_sanitised(&clean, line)
-		col := 0
-		for r in strings.to_string(clean) {
-			if col >= cols {
-				break
-			}
-			strings.write_rune(&frame, r)
-			col += 1
-		}
-		strings.write_string(&frame, "\x1b[K")
-	}
-	strings.write_string(&frame, "\x1b[J")
-	write_all(strings.to_string(frame))
 }
 
 @(private)

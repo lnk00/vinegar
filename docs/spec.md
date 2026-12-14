@@ -420,7 +420,8 @@ NORMAL                                         1 buffer changed
 
 - First row: the buffer's directory, with `~` for my home. `[+]` when the buffer is changed.
 - Last row: the mode, then a message. While I type a command, it is the command line. On the right, the number of changed buffers, when it is not zero.
-- The rows between show the lines. The view scrolls to keep the cursor visible.
+- The rows between show the lines. The view scrolls to keep the cursor visible, and never past the point where the last line is on the last row before the status. A symlink target is drawn dim after the name. It is not part of the line text.
+- A line longer than the screen is cut. When the cursor is past the right edge, it is shown on the last column.
 
 ### 8.2 Colours
 
@@ -443,7 +444,7 @@ The cursor is a block in normal mode and a bar in insert mode (`CSI 2 q`, `CSI 6
 - Input is UTF-8. A lone `Esc` is the Esc key if no other byte follows within 25 ms. Otherwise it starts an escape sequence. Details: `Esc Esc` is the Esc key, and the second `Esc` starts the next key. `Esc` and a key in the same read is an Alt key, which vinegar ignores. A paste waits for its end marker, with no timeout. `Backspace` is byte 0x7f, which alacritty sends. Byte 0x08 is `Ctrl-h`.
 - Bracketed paste is on. Pasted text goes into the line in insert mode, and is ignored in the other modes. A paste in normal mode never runs as commands.
 - Each frame is built in memory and written with one `write()`. Only visible rows are drawn.
-- Each character takes one column (open question Q1).
+- Each character takes one column (gate D2: no width table).
 
 ### 8.4 Sanitising rule
 
@@ -491,7 +492,7 @@ Found in phase 1, same Odin version:
 
 | # | Question | How to answer |
 |---|---|---|
-| Q1 | Is one column per character enough for my file names, or do I need a width table (CJK, emoji, combining marks)? | Phase 1: search my home for names with such characters. |
+| Q1 | Is one column per character enough for my file names, or do I need a width table (CJK, emoji, combining marks)? | Answered 2026-12-14: yes. Of 386,449 names in my home, 1 is not ASCII, and it takes one column. None are wide, emoji, combining or zero-width. Gate D2: no width table. |
 | Q2 | Is rule V7 (no changes inside a moved, copied or trashed directory) a problem in daily use? | Phase 6, gate D3 |
 | Q3 | To replace nnn, do I need cd on quit (the shell goes to vinegar's last directory)? | Phase 6 |
 | Q4 | Trash on other file systems: copy into the home trash (version 1), or `$topdir/.Trash-$uid` as the spec allows? | When a trash from a USB drive is too slow |
