@@ -83,6 +83,8 @@ Sizes are rough guesses for evenings and weekends: S is one or two evenings, M i
 
 **Exit test.** I browse my home and `/nix/store` (tens of thousands of entries) without visible lag. I open a file in vis and come back to the same place. After `kill -TERM` and after a forced assertion failure, the terminal is in its normal state. A directory with hostile names shows `?` and does not change the terminal.
 
+**Progress, 2026-12-13.** Raw mode, the alternate screen and the restore are done. `just test` runs `tests/restore.sh`. In a pseudo-terminal, it checks that `q`, `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, a failed assertion and a failed bounds check each leave the terminal settings as they were before, and leave the alternate screen.
+
 ### Phase 2. Editor (M)
 
 **Goal.** The full key set of spec 6 works on the lines of a buffer. Nothing is written to disk.

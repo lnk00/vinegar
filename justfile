@@ -3,6 +3,9 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # Imports between packages use the collection: import "vinegar:plan"
 flags := "-collection:vinegar=src -vet"
 
+# Builds for tests/restore.sh: vinegar crashes on purpose when VINEGAR_CRASH is set
+hooks := "-define:VINEGAR_TEST_HOOKS=true"
+
 default:
     @just --list
 
@@ -18,11 +21,15 @@ run *args:
 # Type-check every package, library packages included
 check:
     odin check src/app {{flags}}
+    odin check src/app {{flags}} {{hooks}}
     odin check src/term -no-entry-point {{flags}}
     odin check src/editor -no-entry-point {{flags}}
     odin check src/plan -no-entry-point {{flags}}
     odin check src/apply -no-entry-point {{flags}}
 
+# Unit tests, then the terminal restore test (needs script from util-linux)
 test:
     @mkdir -p bin
     odin test tests -out:bin/tests {{flags}}
+    odin build src/app -out:bin/vinegar-hooks {{flags}} {{hooks}}
+    tests/restore.sh bin/vinegar-hooks
