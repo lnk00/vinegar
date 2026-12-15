@@ -53,6 +53,7 @@ The name is a reference to oil: oil and vinegar.
 ```
 
 - `editor` and `plan` do no I/O. Unit tests drive them without a terminal or a disk.
+- `editor` imports `term` only for its `Key` type, and calls no procedure of `term`. A key that needs the disk or the session (`Enter`, `-`, `g.`, a command) comes back to `app` as a request, and `app` runs it.
 - The model types of section 4 (`Entry_Id`, `Kind`, `Entry`, `Line`, `Buffer`) are in `editor`. `app` and `plan` import them. `app` is package `main`, so no other package can import it. Its tests are in `src/app` and run with `odin test src/app`.
 - `plan` gets a probe procedure that says whether a path exists and what kind it is. Tests pass a fake disk.
 - `term` is the only package that writes to the terminal.
@@ -100,6 +101,7 @@ Buffer :: struct {
 	listed:      []Line,     // the lines as read from disk
 	show_hidden: bool,
 	cursor:      [2]int,     // line, byte column
+	want:        int,        // the column that j and k keep, in characters (vim's curswant)
 	top:         int,        // the first visible line
 	arena:       virtual.Arena, // the lines and their text. Freed when the directory is read again.
 	undo, redo:  [dynamic][]Line,
@@ -293,6 +295,15 @@ The confirm screen (section 5.5) and the report screen (section 7.6) are not mod
 | `q` | Quit, as `:q`: refused when a buffer is changed. For my nnn habit. |
 | `Ctrl-l` | Redraw the screen |
 
+Motions, decided 2026-12-15 in phase 2. They do what vim 9.2 does with its defaults:
+
+- `h` and `l` stay in the line (vim's `whichwrap=b,s`). An `h` or `l` that cannot move does not change the column that `j` and `k` keep.
+- `w`, `b` and `e` go across lines. An empty line is a word for `w` and `b`, not for `e`. After an operator, they stay in the line (section 6.3).
+- `j` and `k` keep the column, in characters, as vim's `curswant`. After `$`, they go to the end of each line.
+- `gg` and `G` go to the first character that is not blank, as vim with `startofline`, its default. Neovim keeps the column. I follow vim, as G5 says.
+
+`tests/vim/motions.txt` holds what vim 9.2 does with each motion from each character of a test buffer, and with random walks. The tests compare each row. `just vim-tables` writes it again.
+
 ### 6.3 Motions for operators
 
 | Motions | Kind |
@@ -304,6 +315,8 @@ The confirm screen (section 5.5) and the report screen (section 7.6) are not mod
 As in vim, `cw` on a word acts like `ce`.
 
 A word is as in vim: a run of keyword characters (letters, digits, `_`, and any non-ASCII character), or a run of other non-blank characters. So `my-file.txt` has five words: `my`, `-`, `file`, `.`, `txt`. `ciw` on `txt` changes only the extension.
+
+Blanks are space and tab. In a locked name, each byte that is not valid UTF-8 is a keyword character, and a control character is not. Vim gives some non-ASCII characters their own classes: CJK, emoji, Unicode punctuation, and U+00A0 as a blank. vinegar does not: the rule above stays one line, and Q1 found one non-ASCII name in my home.
 
 ### 6.4 Insert mode
 

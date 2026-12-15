@@ -6,6 +6,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
+import "vinegar:editor"
 import "vinegar:term"
 
 // With -define:VINEGAR_TEST_HOOKS=true, vinegar reads VINEGAR_CRASH and crashes on purpose after
@@ -139,7 +140,7 @@ edit :: proc(a: ^App, path: string) {
 	case:
 		say(a, "%s exited with status %d", cmd, status)
 	}
-	if b := a.current; !buffer_changed(b) {
+	if b := a.current; !editor.changed(b) {
 		if err := list(&a.session, b); err != .NONE {
 			say(a, "cannot read %s: %s", b.dir, errno_message(err))
 		}

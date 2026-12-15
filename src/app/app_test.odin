@@ -85,13 +85,53 @@ keys_move :: proc(t: ^testing.T) {
 	// g and another key: nothing, and the g is gone.
 	press(a, "jgxg")
 	testing.expect_value(t, a.current.cursor[0], 1)
-	testing.expect_value(t, a.pending, 'g')
+	testing.expect_value(t, a.ed.pending, 'g')
 	press(a, "g")
 	testing.expect_value(t, a.current.cursor[0], 0)
 
 	// Keys outside the key set do nothing (G5): an arrow, Alt-j, x, a paste.
 	press(a, "j\x1b[B\x1bjx\x1b[200~jjj\x1b[201~")
 	testing.expect_value(t, a.current.cursor[0], 1)
+}
+
+// The column of the cursor reaches the frame. A new listing puts the cursor on column 0, and j
+// and k keep column 0 after it: the column that $ set is gone. g. reads the directory again
+// with no line to focus, so only the listing can reset the column.
+@(test)
+keys_column :: proc(t: ^testing.T) {
+	a, dir, ok := app_on_tree(t)
+	if !ok {
+		return
+	}
+	defer app_done(a, dir)
+
+	if !goto_text(t, a, "a.txt") {
+		return
+	}
+	press(a, "$")
+	testing.expect_value(t, a.current.cursor[1], 4)
+	f := app_frame(a, 20)
+	testing.expect_value(t, f.cursor_byte, 4)
+	press(a, "b")
+	testing.expect_value(t, app_frame(a, 20).cursor_byte, 2)
+
+	press(a, "$g.")
+	testing.expect_value(t, cursor_text(a), "a.txt")
+	testing.expect_value(t, a.current.cursor[1], 0)
+	press(a, "j")
+	testing.expect_value(t, cursor_text(a), "B.txt")
+	testing.expect_value(t, a.current.cursor[1], 0)
+	press(a, "g.")
+
+	press(a, "$")
+	if !goto_text(t, a, "b-dir/") {
+		return
+	}
+	press(a, "\r-")
+	testing.expect_value(t, cursor_text(a), "b-dir/")
+	testing.expect_value(t, a.current.cursor[1], 0)
+	press(a, "j")
+	testing.expect_value(t, a.current.cursor[1], 0)
 }
 
 @(test)
@@ -222,17 +262,17 @@ keys_commands :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, press(a, ":x\r"), nil)
 	testing.expect_value(t, a.message, "not a command: x")
-	testing.expect_value(t, a.mode, Mode.Normal)
+	testing.expect_value(t, a.ed.mode, editor.Mode.Normal)
 
 	// Esc leaves the command line, Backspace edits it and leaves it when it is empty.
 	testing.expect_value(t, press(a, ":q\x1b"), nil)
-	testing.expect_value(t, a.mode, Mode.Normal)
+	testing.expect_value(t, a.ed.mode, editor.Mode.Normal)
 	press(a, ":qx\x7f")
-	testing.expect_value(t, strings.to_string(a.command), "q")
+	testing.expect_value(t, strings.to_string(a.ed.command), "q")
 	press(a, "\x7f\x7f")
-	testing.expect_value(t, a.mode, Mode.Normal)
+	testing.expect_value(t, a.ed.mode, editor.Mode.Normal)
 	press(a, ":é\x7f")
-	testing.expect_value(t, strings.to_string(a.command), "")
+	testing.expect_value(t, strings.to_string(a.ed.command), "")
 	press(a, "\x1b")
 
 	// Keys typed on the command line do not move the cursor.
@@ -353,7 +393,7 @@ keys_h_and_l :: proc(t: ^testing.T) {
 
 	// On the command line they are text.
 	press(a, ":HL")
-	testing.expect_value(t, strings.to_string(a.command), "HL")
+	testing.expect_value(t, strings.to_string(a.ed.command), "HL")
 	testing.expect_value(t, a.current.dir, dir)
 	press(a, "\x1b")
 }

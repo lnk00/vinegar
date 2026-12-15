@@ -1,0 +1,17 @@
+  first line
+src/
+my-file.txt
+.hidden_rc
+
+über-ändern.md
+   
+  lead and  two  spaces 
+a
+...
+x.y-z/
+
+
+foo_bar(1).tar.gz
+ 
+v1.2.3-rc_4
+last word  

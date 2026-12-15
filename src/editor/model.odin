@@ -32,14 +32,49 @@ Buffer :: struct {
 	lines:       [dynamic]Line,
 	listed:      []Line,        // the lines as read from disk
 	show_hidden: bool,
-	cursor:      [2]int,        // line, byte column
+	cursor:      [2]int,        // line, byte column. The column is on the first byte of a character.
+	// The column that j and k keep, in characters, as vim's curswant. END_OF_LINE after $.
+	want:        int,
 	top:         int,           // the first visible line
 	// The lines, `listed` and their text. Freed each time the directory is read again.
 	arena:       virtual.Arena,
 }
 
+// The `want` of $: j and k go to the end of each line.
+END_OF_LINE :: max(int)
+
 buffer_destroy :: proc(b: ^Buffer) {
 	virtual.arena_destroy(&b.arena)
 	delete(b.dir)
 	b^ = {}
+}
+
+// A buffer is changed when its lines differ from the lines read from disk (spec 4.2).
+changed :: proc(b: ^Buffer) -> bool {
+	if len(b.lines) != len(b.listed) {
+		return true
+	}
+	for line, i in b.lines {
+		if line != b.listed[i] {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+set_cursor puts the cursor on `line` at byte `col`, and j and k keep its column. Both are
+clamped to the buffer: col goes to the start of its character, and stays on the last character
+of a line that is not empty.
+*/
+set_cursor :: proc(b: ^Buffer, line, col: int) {
+	if len(b.lines) == 0 {
+		b.cursor, b.want = {0, 0}, 0
+		return
+	}
+	l := clamp(line, 0, len(b.lines) - 1)
+	text := b.lines[l].text
+	c := char_start(text, clamp(col, 0, max(len(text) - 1, 0)))
+	b.cursor = {l, c}
+	b.want = char_col(text, c)
 }

@@ -97,7 +97,7 @@ The listing is done: `read_dir` (`getdents` and `d_type`), the entry table with 
 
 The keys and the editor are done. `handle_key` runs the read-only key set (`j k gg G`, `Enter` and `L`, `-` and `H`, `g.`, `q`, `:`, `Ctrl-l`, `:q`, `:q!`) and returns an action (`Quit`, `Edit`) for the main loop. Buffers stay in the session (rule B4). `term.hand_over` gives the terminal to the editor and takes it back. `src/app/app_test.odin` drives the keys on a real tree. `tests/terminal.sh` opens a symlink to a directory, goes back with `-`, opens a file in a fake editor, and checks the path it got, the terminal mode while it runs, a `SIGINT` sent to vinegar meanwhile, and the return to the alternate screen.
 
-**Exit test, 2026-12-14.** Automated: the restore after `SIGTERM` and a failed assertion, a directory with hostile names, the editor round trip. Manual, in alacritty: browse my home and `/nix/store` without lag, open a file in vis and come back to the same place.
+**Exit test, 2026-12-14.** Automated: the restore after `SIGTERM` and a failed assertion, a directory with hostile names, the editor round trip. Manual, in alacritty, passed: browse my home and `/nix/store` without lag, open a file in vis and come back to the same place. Phase 1 is done.
 
 ### Phase 2. Editor (M)
 
@@ -114,6 +114,10 @@ The keys and the editor are done. `handle_key` runs the read-only key set (`j k 
 - Table tests: a start buffer, a key sequence, and the expected lines, ids, cursor and register. At least one test for each key of spec 6. When I am not sure of a vim behaviour, I check it in vim and write it as a test.
 
 **Exit test.** The key tests pass. I edit a real directory for ten minutes, then `:q!`. The output of `ls -laR` before and after is the same.
+
+**Progress, 2026-12-15.** The phase has three steps: the motions, then insert mode with undo and redo, then the operators, the register and visual line mode.
+
+The motions are done. The editor owns the modes and the keys: `editor.handle_key` runs one key on a buffer. The keys that need the disk or the session come back to `app` as a request (`Open`, `Parent`, `Toggle_Hidden`, `Run`). `editor.move` runs `h l w b e 0 ^ $ j k gg G`. The word motions are ports of vim's `fwd_word`, `bck_word` and `end_word`. `j` and `k` keep the column in characters (`Buffer.want`), as vim's `curswant`. `tests/vim/motions.txt` holds what vim 9.2 does with each motion from each character of `tests/vim/lines.txt`, and with 600 random walks of 2 to 10 keys: 2,172 rows. `just vim-tables` writes it again. In one `:normal`, vim drops the keys after a motion that fails, so the script runs each key in its own `:normal`. `tests/editor_test.odin` compares each row, and adds names that vim cannot show (bad bytes, control characters), 2,000 random buffers with a check of the cursor after each key, and the requests. `tests/terminal.sh` follows the cursor through six motions on the screen.
 
 ### Phase 3. Planner, dry run (M)
 
