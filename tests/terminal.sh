@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Terminal tests of roadmap phase 1 (spec 8.3). Each case runs vinegar in a new pseudo-terminal
-# with script(1), so the tests need no real terminal.
+# Terminal tests of roadmap phases 1 and 2 (spec 8.3). Each case runs vinegar in a new
+# pseudo-terminal with script(1), so the tests need no real terminal.
 #
 # - After q, a signal or a crash, the terminal is in its normal state.
 # - Keys typed and pasted, and a window size change, go through the real input loop.
+# - Motions put the cursor on the right column of the screen.
 #
 # Usage: tests/terminal.sh BINARY
 # BINARY must be built with -define:VINEGAR_TEST_HOOKS=true (just test does this).
@@ -137,6 +138,21 @@ expect_screen() {
 	if ((failures == before)); then echo "ok   $name: screen"; fi
 }
 
+# expect_cursor NAME POSITION...
+# The cursor went through these positions on the screen (row;column), in this order, and no
+# others. A position that repeats counts once.
+expect_cursor() {
+	local name=$1
+	shift
+	local got want="$* "
+	got=$(tr -d '\0' <"$work/$name/log" | grep -ao $'\e\[[0-9]*;[0-9]*H' | tr -d $'\e[H' | uniq | tr '\n' ' ')
+	if [[ $got == "$want" ]]; then
+		echo "ok   $name: cursor"
+	else
+		fail "$name" "the cursor went through '$got', want '$want'"
+	fi
+}
+
 # The exit status of a process ended by a signal is 128 + the signal number.
 sigill=$((128 + $(kill -l ILL)))
 if [[ $(uname -m) == aarch64 ]]; then sigill=$((128 + $(kill -l TRAP))); fi
@@ -197,6 +213,15 @@ expect_screen keys \
 	"last key: paste of 3 bytes: a?b" \
 	"last key: Esc"
 expect_not_on_screen keys $'\e]0;pwned' $'\e[2J' $'bad\xffname'
+
+# Motions through the real loop: the cursor goes to the column of the motion on the screen. The
+# rows: the title, link/, subdir/, the two hostile names, bad?name (row 6), notes.txt (row 7).
+# G: notes.txt. $: its end. k: the end of bad?name. b: its start, because the bad byte is a
+# keyword character, so bad?name is one word. $ then j: the end of notes.txt, which is one
+# character longer, because $ keeps the end. Then the command line, on row 24.
+run_case motions "" "" "rows 24 cols 80" G "\$" k b "\$" j ":q\r"
+check motions 0
+expect_cursor motions "2;1" "7;1" "7;9" "6;8" "6;1" "6;8" "7;9" "24;2" "24;3"
 
 # Enter on the first line (link/, a symlink to a directory: the title keeps the link), - back,
 # then Enter on a file: the editor gets the path as $1, and runs with

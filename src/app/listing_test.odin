@@ -107,7 +107,7 @@ listing_order_kinds_and_locks :: proc(t: ^testing.T) {
 
 	// The lines as read from disk.
 	testing.expect_value(t, len(b.listed), len(b.lines))
-	testing.expect(t, !buffer_changed(&b), "a buffer is not changed after a listing")
+	testing.expect(t, !editor.changed(&b), "a buffer is not changed after a listing")
 
 	// With hidden names: '.' sorts before the letters, after ESC.
 	b.show_hidden = true

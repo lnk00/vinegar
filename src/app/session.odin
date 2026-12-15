@@ -76,20 +76,8 @@ title :: proc(s: ^Session, b: ^editor.Buffer, allocator := context.allocator) ->
 		}
 	}
 	slash := "" if strings.has_suffix(dir, "/") else "/"
-	changed := " [+]" if buffer_changed(b) else ""
+	changed := " [+]" if editor.changed(b) else ""
 	return strings.concatenate({prefix, dir, slash, changed}, allocator)
-}
-
-buffer_changed :: proc(b: ^editor.Buffer) -> bool {
-	if len(b.lines) != len(b.listed) {
-		return true
-	}
-	for line, i in b.lines {
-		if line != b.listed[i] {
-			return true
-		}
-	}
-	return false
 }
 
 /*

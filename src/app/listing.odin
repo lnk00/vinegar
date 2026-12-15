@@ -134,16 +134,16 @@ list :: proc(s: ^Session, b: ^editor.Buffer) -> linux.Errno {
 
 	b.lines = lines
 	b.listed = slice.clone(lines[:], alloc)
-	b.cursor[0] = clamp(b.cursor[0], 0, max(len(lines) - 1, 0))
+	cursor := b.cursor[0]
 	if keep != 0 {
 		for line, i in lines {
 			if line.id == keep {
-				b.cursor[0] = i
+				cursor = i
 				break
 			}
 		}
 	}
-	b.cursor[1] = 0
+	editor.set_cursor(b, cursor, 0)
 	return err
 }
 
