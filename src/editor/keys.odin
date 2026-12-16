@@ -14,6 +14,7 @@ names, run a command) come back to the app as a Request.
 
 Mode :: enum u8 {
 	Normal,
+	Insert,
 	Command,
 }
 
@@ -21,6 +22,9 @@ State :: struct {
 	mode:    Mode,
 	pending: rune,            // 'g' after a first g, else 0
 	command: strings.Builder, // the command line, without ':'
+	// A message for the status row, for example "already at oldest change". The app shows it
+	// and clears it.
+	message: string,
 }
 
 // Enter and L: open the entry of the cursor line.
@@ -53,6 +57,8 @@ handle_key :: proc(s: ^State, b: ^Buffer, key: term.Key) -> Request {
 	switch s.mode {
 	case .Normal:
 		return normal_key(s, b, key)
+	case .Insert:
+		insert_key(s, b, key)
 	case .Command:
 		return command_key(s, key)
 	}
@@ -75,7 +81,10 @@ normal_key :: proc(s: ^State, b: ^Buffer, key: term.Key) -> Request {
 	case .Enter:
 		return Open{}
 	case .Ctrl:
-	// Ctrl-l: each key draws a full frame, so the redraw needs nothing more.
+		// Ctrl-l: each key draws a full frame, so the redraw needs nothing more.
+		if key.r == 'r' && !redo(b) {
+			s.message = "already at newest change"
+		}
 	case .Rune:
 		switch key.r {
 		case 'h':
@@ -102,6 +111,12 @@ normal_key :: proc(s: ^State, b: ^Buffer, key: term.Key) -> Request {
 			move(b, .Last_Line)
 		case 'g':
 			s.pending = 'g'
+		case 'i', 'a', 'I', 'A', 'o', 'O':
+			begin_insert(s, b, key.r)
+		case 'u':
+			if !undo(b) {
+				s.message = "already at oldest change"
+			}
 		case '-', 'H':
 			return Parent{}
 		case 'L':

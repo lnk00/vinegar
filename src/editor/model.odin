@@ -1,5 +1,6 @@
 package editor
 
+import "base:runtime"
 import "core:mem/virtual"
 
 // The model of spec 4.1 and 4.2. app, editor and plan share these types.
@@ -36,12 +37,40 @@ Buffer :: struct {
 	// The column that j and k keep, in characters, as vim's curswant. END_OF_LINE after $.
 	want:        int,
 	top:         int,           // the first visible line
-	// The lines, `listed` and their text. Freed each time the directory is read again.
+	// The lines, `listed`, their text and the undo history. Freed each time the directory is
+	// read again (buffer_clear). Text is never changed in place: an edit makes a new string, so
+	// a step can share the text of its lines.
 	arena:       virtual.Arena,
+	undo, redo:  [dynamic]Step, // spec 6.7. The last step is the newest.
+	// The step of the command or insert session that runs now. The first edit sets it.
+	step:        Step,
+	in_step:     bool,
+}
+
+// One undo step (spec 6.7): a copy of the lines, and the cursor where the change started.
+Step :: struct {
+	lines:  []Line,
+	cursor: [2]int,
 }
 
 // The `want` of $: j and k go to the end of each line.
 END_OF_LINE :: max(int)
+
+/*
+buffer_clear drops the lines, the listing and the undo history of b, and frees their memory.
+The app calls it before it reads the directory again.
+*/
+buffer_clear :: proc(b: ^Buffer) {
+	virtual.arena_free_all(&b.arena)
+	b.lines, b.listed = nil, nil
+	b.undo, b.redo = nil, nil
+	b.step, b.in_step = {}, false
+}
+
+// buffer_allocator allocates in the arena of b: the memory lives until the next buffer_clear.
+buffer_allocator :: proc(b: ^Buffer) -> runtime.Allocator {
+	return virtual.arena_allocator(&b.arena)
+}
 
 buffer_destroy :: proc(b: ^Buffer) {
 	virtual.arena_destroy(&b.arena)
@@ -60,6 +89,16 @@ changed :: proc(b: ^Buffer) -> bool {
 		}
 	}
 	return false
+}
+
+// ignored is true for the text of a line that the planner ignores: empty or only spaces (spec 5.1).
+ignored :: proc(text: string) -> bool {
+	for i in 0 ..< len(text) {
+		if text[i] != ' ' {
+			return false
+		}
+	}
+	return true
 }
 
 /*

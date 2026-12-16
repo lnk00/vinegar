@@ -158,11 +158,16 @@ U+00A0 as a blank. The spec does not.
 */
 @(private)
 cls :: proc(lines: []Line, p: Pos) -> int {
-	text := lines[p[0]].text
-	if p[1] >= len(text) {
+	return class_at(lines[p[0]].text, p[1])
+}
+
+// class_at is cls for the character at byte i of text.
+@(private)
+class_at :: proc(text: string, i: int) -> int {
+	if i >= len(text) {
 		return 0
 	}
-	c := text[p[1]]
+	c := text[i]
 	switch {
 	case is_blank(c):
 		return 0

@@ -103,8 +103,13 @@ Buffer :: struct {
 	cursor:      [2]int,     // line, byte column
 	want:        int,        // the column that j and k keep, in characters (vim's curswant)
 	top:         int,        // the first visible line
-	arena:       virtual.Arena, // the lines and their text. Freed when the directory is read again.
-	undo, redo:  [dynamic][]Line,
+	arena:       virtual.Arena, // the lines, their text and the undo steps. Freed when the directory is read again.
+	undo, redo:  [dynamic]Step,
+}
+
+Step :: struct {
+	lines:  []Line, // a copy of all the lines
+	cursor: [2]int, // where the change started (section 6.7)
 }
 ```
 
@@ -279,7 +284,7 @@ The confirm screen (section 5.5) and the report screen (section 7.6) are not mod
 | `0` `^` `$` | Line start, first non-blank character, line end |
 | `gg` `G` | First line, last line |
 | `i` `a` | Insert before the cursor, after the cursor |
-| `I` `A` | Insert at line start, at line end |
+| `I` `A` | Insert before the first character that is not blank, at line end |
 | `o` `O` | New line below, above. It has id 0: a new entry. |
 | `x` | Delete the character under the cursor |
 | `D` `C` | Delete to line end. Change to line end. |
@@ -331,6 +336,17 @@ Blanks are space and tab. In a locked name, each byte that is not valid UTF-8 is
 
 Other control keys and the arrow keys are ignored. Text pasted with bracketed paste (section 8.3) is inserted. A newline in pasted text splits the line, as `Enter` does.
 
+Insert mode, decided 2026-12-16 in phase 2:
+
+- The keys do what vim 9.2 does with `backspace=indent,start,nostop`. `Backspace`, `Ctrl-w` and `Ctrl-u` also delete text that was there before insert mode started, and never join lines. `Ctrl-w` and `Ctrl-u` do not stop at the place where insert mode started. Vim with its defaults (`backspace=indent,eol,start`) stops there once. I follow the table above: one key, one action, and no stop at a place that the screen does not show.
+- `Ctrl-w` deletes the blanks before the cursor, then the characters of one class before them (section 6.3).
+- `I` inserts before the first character that is not blank, as vim's `I`. In a line of blanks, it inserts at the end.
+- `Enter`: when the first part is a text that the planner ignores (empty or only spaces, section 5.1), the second part keeps the id and the first part gets id 0. Without this, `Enter` at the start of a name moves the entry to an empty line, and the plan trashes the entry and creates a new empty file with its name.
+- A paste inserts only what typing can insert. Control characters (C0, DEL, C1) and bytes that are not valid UTF-8 are dropped. A tab is dropped too: typed, it is `Ctrl-i`. A line break is `\n`, `\r\n` or `\r`.
+- vim's buffer always has a line. An empty directory has none. There, `i a I A o O` add one line with id 0, and insert mode starts on it.
+
+`tests/vim/insert.txt` holds what vim 9.2 does on `tests/vim/lines.txt` with each insert command from each character, and with 800 random walks of motions, insert sessions, `u` and `Ctrl-r`: 2,634 rows. The tests compare the lines, the cursor and the column that `j` and `k` keep. `just vim-tables` writes the file again. Ids, pastes and names with bad bytes are not in vim, so they have their own tests.
+
 ### 6.5 Visual line mode
 
 `j k gg G` extend the selection. `d` deletes the lines. `y` yanks them. `Esc` leaves.
@@ -347,11 +363,20 @@ Other control keys and the arrow keys are ignored. Text pasted with bracketed pa
 
 On the command line, `Backspace` on an empty line leaves command mode, as in vim. An unknown command shows "not a command: <text>".
 
+Until the planner exists (roadmap phase 3), `:w` and `:wq` show "not implemented yet" and change nothing.
+
 ### 6.7 Register and undo
 
 **Register.** One unnamed register. It holds either characterwise text, or whole lines with their ids. `d`, `c`, `x` and `y` fill it, as in vim. `p` and `P` of lines insert copies of the lines, ids included. Text pasted inside a line does not change the id of that line.
 
 **Undo.** Each buffer has its own undo history. One step is one normal-mode command that changes the buffer, or one insert session (from the key that starts insert mode to `Esc`, including the text that a `c` operator deleted). A step stores a copy of all lines, because directories are small. An apply clears the undo history of all buffers: disk changes cannot be undone, and the trash is the safety net.
+
+Undo, decided 2026-12-16 in phase 2:
+
+- As in vim, an insert session that changed nothing makes no step. A session that changed a line and then changed it back makes one.
+- After `u` and `Ctrl-r`, the cursor goes back to where the change started: the same line and column, clamped to the line. vim does this after an insert session (`tests/vim/insert.txt`). As in vim, `u` and `Ctrl-r` reset the column that `j` and `k` keep, also when there is nothing to undo or redo. Then the status row shows "already at oldest change" or "already at newest change".
+- The steps are in the arena of the buffer. Each read of the directory frees the arena, so it clears the history: rule B4, `g.`, `:e!`, and the read after the editor (section 7.7). Only an unchanged buffer is read again, except with `:e!`. So a read drops only redo steps, or changes that `:e!` drops anyway.
+- Measured on `/nix/store` (24,849 lines): a step takes 0.6 MB. `o` takes 0.35 ms, because of the copy for undo. `u` and `Ctrl-r` take 0.17 ms. A typed key takes less than 1 µs. 1,000 insert sessions hold 600 MB until the buffer is read again. In a directory of 100 entries, a step takes 2.4 KB. Version 1 has no undo limit. A limit like vim's `undolevels=1000` would free nothing, because the steps are in the arena.
 
 **Adding a key.** Each time I miss a key, I write it in `MISSED.md` with the date and what I wanted to do. A key goes into version 1.x after three entries. The change starts with this section.
 
