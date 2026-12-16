@@ -73,7 +73,12 @@ handle_key :: proc(a: ^App, key: term.Key) -> Action {
 	if a.ed.mode == .Normal {
 		a.message = ""
 	}
-	switch r in editor.handle_key(&a.ed, a.current, key) {
+	request := editor.handle_key(&a.ed, a.current, key)
+	if a.ed.message != "" {
+		say(a, "%s", a.ed.message)
+		a.ed.message = ""
+	}
+	switch r in request {
 	case editor.Open:
 		return open_entry(a)
 	case editor.Parent:
@@ -99,6 +104,17 @@ run_command :: proc(a: ^App, command: string) -> Action {
 		return Quit{}
 	case "q!":
 		return Quit{}
+	case "e!":
+		// Drop the changes of this buffer and read it again. The undo history goes too.
+		b := a.current
+		if err := list(&a.session, b); err != .NONE {
+			say(a, "cannot read %s: %s", b.dir, errno_message(err))
+		}
+		return nil
+	case "w", "wq":
+		// The planner comes in roadmap phase 3.
+		say(a, "not implemented yet")
+		return nil
 	}
 	say(a, "not a command: %s", command)
 	return nil
@@ -188,6 +204,9 @@ app_frame :: proc(a: ^App, height: int, allocator := context.temp_allocator) -> 
 	switch a.ed.mode {
 	case .Normal:
 		f.status = strings.concatenate({"NORMAL  ", a.message}, allocator) if a.message != "" else "NORMAL"
+	case .Insert:
+		f.status = "INSERT"
+		f.cursor_shape = .Bar
 	case .Command:
 		f.status = strings.concatenate({":", strings.to_string(a.ed.command)}, allocator)
 		f.cursor_line = -1

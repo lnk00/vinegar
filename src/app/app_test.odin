@@ -1,9 +1,13 @@
-// The read-only keys of roadmap phase 1 (spec 6.2, 6.6), rules B3 and B4, and the frame of the
+// The keys of roadmap phases 1 and 2 (spec 6.2, 6.6), rules B3 and B4, and the frame of the
 // app. The tests drive handle_key with key strings, decoded by term.decode as the input loop does.
 package main
 
+import "core:fmt"
+import "core:math/rand"
 import "core:os"
+import "core:slice"
 import "core:strings"
+import "core:sys/linux"
 import "core:testing"
 import "vinegar:editor"
 import "vinegar:term"
@@ -396,4 +400,184 @@ keys_h_and_l :: proc(t: ^testing.T) {
 	testing.expect_value(t, strings.to_string(a.ed.command), "HL")
 	testing.expect_value(t, a.current.dir, dir)
 	press(a, "\x1b")
+}
+
+// Insert mode in the frame (spec 8.1, 8.2): the mode on the status row, a bar cursor that can be
+// on the end of the line, [+] in the title while the buffer is changed. u takes [+] away.
+@(test)
+keys_insert_frame :: proc(t: ^testing.T) {
+	a, dir, ok := app_on_tree(t)
+	if !ok {
+		return
+	}
+	defer app_done(a, dir)
+
+	if !goto_text(t, a, "a.txt") {
+		return
+	}
+	line := a.current.cursor[0]
+	press(a, "A")
+	f := app_frame(a, 30)
+	testing.expect_value(t, f.status, "INSERT")
+	testing.expect_value(t, f.cursor_shape, term.Cursor_Shape.Bar)
+	testing.expect_value(t, f.cursor_byte, len("a.txt"))
+	testing.expect(t, !strings.has_suffix(f.title, " [+]"), "no change yet")
+
+	press(a, "x")
+	f = app_frame(a, 30)
+	testing.expect_value(t, f.rows[line - f.top].text, "a.txtx")
+	testing.expect_value(t, f.cursor_byte, len("a.txtx"))
+	testing.expect(t, strings.has_suffix(f.title, " [+]"), "the title has [+]")
+	testing.expect_value(t, f.status_right, "1 buffer changed")
+
+	press(a, "\x1b")
+	f = app_frame(a, 30)
+	testing.expect_value(t, f.status, "NORMAL")
+	testing.expect_value(t, f.cursor_shape, term.Cursor_Shape.Block)
+	testing.expect_value(t, f.cursor_byte, len("a.txt"))
+
+	press(a, "u")
+	f = app_frame(a, 30)
+	testing.expect_value(t, f.rows[line - f.top].text, "a.txt")
+	testing.expect(t, !strings.has_suffix(f.title, " [+]"), "u takes [+] away")
+	testing.expect_value(t, f.status_right, "")
+	press(a, "u")
+	testing.expect_value(t, app_frame(a, 30).status, "NORMAL  already at oldest change")
+	press(a, "\x12")
+	testing.expect_value(t, a.current.lines[line].text, "a.txtx")
+	press(a, "\x12")
+	testing.expect_value(t, a.message, "already at newest change")
+	// The message goes with the next key.
+	press(a, "i")
+	testing.expect_value(t, app_frame(a, 30).status, "INSERT")
+	press(a, "\x1b")
+}
+
+// :w and :wq wait for the planner (roadmap phase 3). :e! drops the changes of the current buffer
+// and its undo history, and reads the directory again.
+@(test)
+commands_write_and_reload :: proc(t: ^testing.T) {
+	a, dir, ok := app_on_tree(t)
+	if !ok {
+		return
+	}
+	defer app_done(a, dir)
+
+	if !goto_text(t, a, "c.txt") {
+		return
+	}
+	listed := slice.clone(a.current.lines[:], context.temp_allocator)
+	press(a, "onew.txt")
+	press(a, "\x1b")
+	press(a, "kIold-")
+	press(a, "\x1b")
+	testing.expect_value(t, cursor_text(a), "old-c.txt")
+
+	testing.expect_value(t, press(a, ":w\r"), nil)
+	testing.expect_value(t, a.message, "not implemented yet")
+	testing.expect_value(t, press(a, ":wq\r"), nil)
+	testing.expect_value(t, a.message, "not implemented yet")
+	testing.expect_value(t, changed_count(a), 1)
+
+	// A new file on disk shows after :e!, and the cursor stays on its entry.
+	touch(t, join_path(dir, "c2.txt", context.temp_allocator))
+	press(a, ":e!\r")
+	testing.expect_value(t, changed_count(a), 0)
+	testing.expect_value(t, cursor_text(a), "c.txt")
+	testing.expect_value(t, len(a.current.lines), len(listed) + 1)
+	press(a, "u")
+	testing.expect_value(t, a.message, "already at oldest change")
+}
+
+// A changed buffer keeps its undo history when I leave it (rule B4). An unchanged buffer is read
+// again when I enter it, and that drops its history: here the redo step of a change that u took
+// back.
+@(test)
+undo_and_rule_b4 :: proc(t: ^testing.T) {
+	a, dir, ok := app_on_tree(t)
+	if !ok {
+		return
+	}
+	defer app_done(a, dir)
+
+	if !goto_text(t, a, "b-dir/") {
+		return
+	}
+	press(a, "Onew")
+	press(a, "\x1b")
+	press(a, "j\r-")
+	testing.expect_value(t, cursor_text(a), "b-dir/")
+	testing.expect_value(t, a.current.lines[a.current.cursor[0] - 1].text, "new")
+	testing.expect_value(t, changed_count(a), 1)
+	press(a, "u")
+	testing.expect_value(t, changed_count(a), 0)
+	testing.expect_value(t, cursor_text(a), "b-dir/")
+
+	press(a, "\r-")
+	testing.expect_value(t, cursor_text(a), "b-dir/")
+	press(a, "\x12")
+	testing.expect_value(t, a.message, "already at newest change")
+	testing.expect_value(t, changed_count(a), 0)
+}
+
+// The exit test of roadmap phase 2, in short: random keys on a real tree, then :q!. Nothing on
+// disk changed, because nothing in the editor writes to it.
+@(test)
+editing_leaves_disk_alone :: proc(t: ^testing.T) {
+	a, dir, ok := app_on_tree(t)
+	if !ok {
+		return
+	}
+	defer app_done(a, dir)
+	before := tree_listing(dir)
+
+	state := rand.create(20261216)
+	context.random_generator = rand.default_random_generator(&state)
+	keys := []string{"h", "l", "w", "b", "e", "0", "$", "j", "k", "gg", "G", "u", "\x12", "i", "a", "A", "o", "O", "x", "Y", "/", "\r", "\r", "-", "\x7f", "\x17", "\x15", "\x1b", "\x1b", "\x1b[200~p\nq\x1b[201~", "g.", ":e!\r", ":e!\r"}
+	reads := 0
+	for _ in 0 ..< 3000 {
+		key := rand.choice(keys)
+		// - stays inside the tree (rule S5).
+		if key == "-" && a.current.dir == dir {
+			continue
+		}
+		// :e! reads the current directory again, and g. when the buffer is not changed.
+		if a.ed.mode == .Normal && (key == ":e!\r" || (key == "g." && !editor.changed(a.current))) {
+			reads += 1
+		}
+		press(a, key)
+	}
+	testing.expectf(t, reads >= 20 && len(a.buffers) > 1, "the keys read %d directories, %d buffers", reads, len(a.buffers))
+	testing.expect(t, changed_count(a) > 0, "the keys changed a buffer")
+	press(a, "\x1b")
+	_, is_quit := press(a, ":q!\r").(Quit)
+	testing.expect(t, is_quit, ":q! quits")
+	after := tree_listing(dir)
+	testing.expectf(t, after == before, "the disk changed:\n%q\nwant\n%q", after, before)
+}
+
+// tree_listing is `ls -laR` in short: each path under dir with its kind, size and modification
+// time, sorted.
+@(private = "file")
+tree_listing :: proc(dir: string) -> string {
+	paths := make([dynamic]string, context.temp_allocator)
+	walk :: proc(paths: ^[dynamic]string, dir: string) {
+		entries, err := read_dir(dir, context.temp_allocator)
+		if err != .NONE {
+			append(paths, fmt.tprintf("%s: error %v", dir, err))
+			return
+		}
+		for d in entries {
+			path := join_path(dir, d.name, context.temp_allocator)
+			st: linux.Stat
+			linux.lstat(strings.clone_to_cstring(path, context.temp_allocator), &st)
+			append(paths, fmt.tprintf("%s %v %d %d.%d", path, d.kind, st.size, st.mtime.time_sec, st.mtime.time_nsec))
+			if d.kind == .Dir {
+				walk(paths, path)
+			}
+		}
+	}
+	walk(&paths, dir)
+	slice.sort(paths[:])
+	return strings.join(paths[:], "\n", context.temp_allocator)
 }

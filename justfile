@@ -35,7 +35,9 @@ test:
     odin build src/app -out:bin/vinegar-hooks {{flags}} {{hooks}}
     tests/terminal.sh bin/vinegar-hooks
 
-# Write tests/vim/motions.txt again with vim from the pinned nixpkgs: what vim does with each
-# motion. Run it after a change to tests/vim/lines.txt or to the motion keys.
+# Write tests/vim/motions.txt and tests/vim/insert.txt again with vim from the pinned nixpkgs:
+# what vim does with each motion, each insert-mode key, u and Ctrl-r. Run it after a change to
+# tests/vim/lines.txt or to these keys.
 vim-tables:
     nix shell --inputs-from . nixpkgs#vim -c vim -u NONE -i NONE -N -n -es -S tests/vim/motions.vim tests/vim/lines.txt
+    nix shell --inputs-from . nixpkgs#vim -c vim -u NONE -i NONE -N -n -es -S tests/vim/insert.vim tests/vim/lines.txt

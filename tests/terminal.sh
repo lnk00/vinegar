@@ -5,6 +5,7 @@
 # - After q, a signal or a crash, the terminal is in its normal state.
 # - Keys typed and pasted, and a window size change, go through the real input loop.
 # - Motions put the cursor on the right column of the screen.
+# - Insert mode: typed and pasted text, u, and the :q refusal while a buffer is changed.
 #
 # Usage: tests/terminal.sh BINARY
 # BINARY must be built with -define:VINEGAR_TEST_HOOKS=true (just test does this).
@@ -138,6 +139,26 @@ expect_screen() {
 	if ((failures == before)); then echo "ok   $name: screen"; fi
 }
 
+# expect_last_frame NAME TEXT...
+# The last frame that vinegar drew has each TEXT, or does not have it when TEXT starts with !.
+# A frame starts with the hide-cursor and home sequences.
+expect_last_frame() {
+	local name=$1
+	shift
+	local before=$failures
+	local log text
+	log=$(tr -d '\0' <"$work/$name/log")
+	log=${log##*$'\e[?25l\e[H'}
+	for text in "$@"; do
+		if [[ $text == !* ]]; then
+			[[ $log != *"${text#!}"* ]] || fail "$name" "'${text#!}' is in the last frame"
+		else
+			[[ $log == *"$text"* ]] || fail "$name" "'$text' is not in the last frame"
+		fi
+	done
+	if ((failures == before)); then echo "ok   $name: last frame"; fi
+}
+
 # expect_cursor NAME POSITION...
 # The cursor went through these positions on the screen (row;column), in this order, and no
 # others. A position that repeats counts once.
@@ -222,6 +243,16 @@ expect_not_on_screen keys $'\e]0;pwned' $'\e[2J' $'bad\xffname'
 run_case motions "" "" "rows 24 cols 80" G "\$" k b "\$" j ":q\r"
 check motions 0
 expect_cursor motions "2;1" "7;1" "7;9" "6;8" "6;1" "6;8" "7;9" "24;2" "24;3"
+
+# Insert mode through the real loop (spec 6.4). G: notes.txt. o and new.txt: a new line. Esc. O
+# and a paste with a line break and an OSC sequence: two lines, with the escape bytes dropped.
+# Esc, then u takes the paste back. :q is refused while the buffer is changed, :q! quits. An empty
+# input after each lone Esc waits 0.1 s more: an Esc and a key in the same read are an Alt key.
+run_case insert "" "" "rows 24 cols 80" G o 'new.txt' '\e' '' O '\e[200~p1\nq\e]0;evil\a\e[201~' '\e' '' u ':q\r' ':q!\r'
+check insert 0
+expect_screen insert "INSERT" $'\e[6 q' "tree/ [+]" "p1" "q]0;evil" "1 buffer changed: :w or :q!"
+expect_not_on_screen insert $'\e]0;evil'
+expect_last_frame insert "notes.txt" "new.txt" "!p1" "!q]0;evil" $'\e[6 q'
 
 # Enter on the first line (link/, a symlink to a directory: the title keeps the link), - back,
 # then Enter on a file: the editor gets the path as $1, and runs with

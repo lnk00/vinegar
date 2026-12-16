@@ -1,6 +1,5 @@
 package main
 
-import "core:mem/virtual"
 import "core:slice"
 import "core:strings"
 import "core:sys/linux"
@@ -110,9 +109,9 @@ list :: proc(s: ^Session, b: ^editor.Buffer) -> linux.Errno {
 	if b.cursor[0] < len(b.lines) {
 		keep = b.lines[b.cursor[0]].id
 	}
-	virtual.arena_free_all(&b.arena)
-	b.lines, b.listed = nil, nil
-	alloc := virtual.arena_allocator(&b.arena)
+	// The undo history goes too: its steps are in the arena (spec 6.7).
+	editor.buffer_clear(b)
+	alloc := editor.buffer_allocator(b)
 
 	entries, err := read_dir(b.dir, context.temp_allocator)
 	lines := make([dynamic]editor.Line, 0, len(entries), alloc)
